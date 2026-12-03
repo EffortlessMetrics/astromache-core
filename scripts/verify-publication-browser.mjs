@@ -169,12 +169,12 @@ export async function verifyPublicationBrowser(directory, { recipe, current = fa
           true,
         );
         await page.getByRole("button", { name: "Toggle focus mode", exact: true }).click();
-        await page.locator(".post-content h2 .heading-link").first().focus();
+        const heading = page.locator(".post-content h2[id]").first();
+        const section = new URL(page.url());
+        section.hash = encodeURIComponent(await heading.getAttribute("id"));
+        await heading.locator(".heading-link").focus();
         await page.keyboard.press("Enter");
-        assert.ok(
-          new URL(page.url()).hash,
-          "Heading permalink keyboard navigation retains a section hash",
-        );
+        await page.waitForURL((url) => url.href === section.href);
       }
 
       await page.evaluate(() => {

@@ -86,7 +86,7 @@ jobs:
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.qualification/browsers
       - name: Freshly packed current full-consumer upgrades and negative deliveries
-        run: pnpm verify:publication:current
+        run: pnpm run verify:publication:current --require-clean-source
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.qualification/browsers
       - name: Retain the exact qualified package delivery

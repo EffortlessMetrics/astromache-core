@@ -1,7 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { join, sep } from "node:path";
-import { readdir, copyFile, lstat, stat, mkdir, readFile } from "node:fs/promises";
-import { generateOfflineWorker } from "@effortlessmetrics/astro-offline/integration";
+import { createHash } from "node:crypto";
+import { readdir, lstat, stat, mkdir, readFile, writeFile, unlink } from "node:fs/promises";
+import * as offline from "@effortlessmetrics/astro-offline/integration";
 
 async function directoryNames(directory) {
   try {
@@ -23,6 +24,10 @@ function isGeneratedWorker(worker) {
     worker.startsWith("/*! @effortlessmetrics/astro-offline owner code - MIT alternative\n") &&
     worker.includes("\nOfflineRuntime.installWorker(")
   );
+}
+
+function sha256(contents) {
+  return createHash("sha256").update(contents).digest("hex");
 }
 
 function isGeneratedReceipt(receipt, worker) {
@@ -56,6 +61,8 @@ function isGeneratedReceipt(receipt, worker) {
     Number.isSafeInteger(receipt.largestHtmlBytes) &&
     receipt.largestHtmlBytes >= 0 &&
     receipt.largestHtmlBytes <= receipt.bytes &&
+    (!Object.hasOwn(receipt, "astromache") ||
+      receipt.astromache?.workerSha256 === sha256(worker)) &&
     receipt.workbox === "7.4.1"
   );
 }
@@ -119,38 +126,140 @@ async function assertReceiptDestination(root, receiptFile, workerFile) {
     }
   }
   await assertRetainedPair(root, names, receiptFile, workerFile, matches.length > 0);
-  if (matches.length === 0) return;
+  if (matches.length === 0) {
+    if (workers.length) {
+      throw new Error(
+        `astromache/static-offline workerFile collision at "${workerFile}"; this worker has no matching generated receipt.`,
+      );
+    }
+    return;
+  }
   if (matches.length !== 1 || matches[0] !== receiptFile) throw collision(receiptFile);
   if (workers.length !== 1 || workers[0] !== workerFile) throw collision(receiptFile);
   try {
     const receiptPath = join(root, receiptFile);
     const workerPath = join(root, workerFile);
     const receiptStat = await lstat(receiptPath);
-    if (
-      !receiptStat.isFile() ||
-      receiptStat.nlink !== 1 ||
-      !isGeneratedReceipt(
-        JSON.parse(await readFile(receiptPath, "utf8")),
-        await readFile(workerPath, "utf8"),
-      )
-    )
+    if (!receiptStat.isFile() || receiptStat.nlink !== 1) throw collision(receiptFile);
+    const receipt = JSON.parse(await readFile(receiptPath, "utf8"));
+    if (!isGeneratedReceipt(receipt, await readFile(workerPath, "utf8")))
       throw collision(receiptFile);
+    return receipt;
   } catch {
     throw collision(receiptFile);
   }
 }
 
+async function entryAt(path) {
+  try {
+    return await lstat(path);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+}
+
+async function prepare404Alias(root, retained) {
+  const source = join(root, "404.html");
+  const sourceEntry = await entryAt(source);
+  const claimedDigest = retained?.astromache?.alias404Sha256;
+  if (!sourceEntry && !claimedDigest) return {};
+  if (sourceEntry && !sourceEntry.isFile())
+    throw new Error("astromache/static-offline requires a regular 404.html");
+  const directory = join(root, "404");
+  const alias = join(directory, "index.html");
+  const directoryEntry = await entryAt(directory);
+  const conflict = () =>
+    new Error(
+      'astromache/static-offline collision at "404/index.html"; the alias must be absent, identical, or an unchanged generated copy.',
+    );
+  const entry = directoryEntry?.isDirectory() ? await entryAt(alias) : undefined;
+  if (
+    (directoryEntry && !directoryEntry.isDirectory()) ||
+    (entry && (!entry.isFile() || entry.nlink !== 1))
+  ) {
+    if (!sourceEntry) return {};
+    throw conflict();
+  }
+
+  const previous = entry && (await readFile(alias));
+  const digest =
+    claimedDigest && previous && sha256(previous) === claimedDigest ? claimedDigest : undefined;
+  if (!sourceEntry) return { digest };
+
+  const sourceBytes = await readFile(source);
+  // A matching application page can be used as-is, without claiming it on later builds.
+  if (previous?.equals(sourceBytes)) return { digest };
+  if (previous && !digest) throw conflict();
+
+  if (!directoryEntry) await mkdir(directory);
+  await writeFile(alias, sourceBytes, { flag: entry ? "w" : "wx" });
+  return {
+    digest: sha256(sourceBytes),
+    rollback: () => (previous ? writeFile(alias, previous) : unlink(alias)),
+  };
+}
+
+function resolvePageUrl(path, urls) {
+  // An exact public URL wins when another literal filename contains its escapes.
+  if (urls.has(path) || typeof path !== "string") return path;
+  const encoded = path.split("/").map(encodeURIComponent).join("/");
+  return urls.has(encoded) ? encoded : path;
+}
+
+async function collectPages(root, excludedPages, fallbackPath) {
+  const files = await readdir(root, { recursive: true });
+  // Include the 404 alias in the plan before preparing any generated output.
+  const alias = join("404", "index.html");
+  if (files.includes("404.html") && !files.includes(alias)) files.push(alias);
+  const urls = new Map();
+  for (const file of files.sort()) {
+    if (file !== "index.html" && !file.endsWith(`${sep}index.html`)) continue;
+    const segments = file.split(sep).slice(0, -1);
+    if (segments.some((name) => name.includes("\\"))) {
+      throw new Error(
+        "astromache/static-offline cannot create canonical page URLs for directory names containing a literal backslash; rename the directory before building.",
+      );
+    }
+    const url = offline.directoryPageUrl
+      ? offline.directoryPageUrl(segments)
+      : "/" + [...segments.map(encodeURIComponent), ""].join("/");
+    urls.set(url, segments);
+  }
+  const excluded = new Set(excludedPages.map((path) => resolvePageUrl(path, urls)));
+  const fallback = canonicalFallback(fallbackPath, urls);
+  const pages = [];
+  for (const [url, segments] of urls) {
+    if (excluded.has(url)) continue;
+    if (offline.directoryPageUrl) {
+      pages.push(segments);
+      continue;
+    }
+    const raw = "/" + [...segments, ""].join("/");
+    // Earlier peers pass string paths through the browser URL parser, which
+    // already escapes spaces and Unicode. Keep those working older builds.
+    if (new URL("https://offline.invalid" + raw).pathname !== url) {
+      throw new Error(
+        `astromache/static-offline requires @effortlessmetrics/astro-offline >=0.1.6 for encoded directory URL "${url}".`,
+      );
+    }
+    pages.push(raw);
+  }
+  return { pages, navigationFallback: excluded.has(fallback) ? fallbackPath : fallback };
+}
+
 function canonicalFallback(path, pages) {
   if (!path) return path;
   // Resolve only an actual generated directory page, never an arbitrary URL.
-  const canonical = path?.endsWith("/index.html")
+  const directory = path.endsWith("/index.html")
     ? path.slice(0, -"index.html".length)
-    : path + "/";
-  return pages.includes(canonical) ? canonical : path;
+    : path.replace(/\/?$/, "/");
+  const canonical = resolvePageUrl(directory, pages);
+  return pages.has(canonical) ? canonical : path;
 }
 /** Canonical static directory pages; site-owned redirects must be excluded. */
 export default function staticOffline({ excludedPages = [], ...options }) {
   const receiptFile = options.receiptFile ?? "offline-receipt.json";
+  const workerFile = options.workerFile ?? "sw.js";
   if (
     !/^[a-zA-Z0-9][a-zA-Z0-9._-]*\.json$/.test(receiptFile) ||
     receiptFile.length > 255 ||
@@ -175,59 +284,48 @@ export default function staticOffline({ excludedPages = [], ...options }) {
           );
         }
         if (config.publicDir) {
-          const asset = (await directoryNames(fileURLToPath(config.publicDir))).find(
-            (name) => name.toLowerCase() === receiptFile.toLowerCase(),
-          );
-          if (asset) {
-            throw new Error(
-              `astromache/static-offline receiptFile collision with public asset "${asset}".`,
-            );
+          const names = await directoryNames(fileURLToPath(config.publicDir));
+          for (const [option, file] of Object.entries({ receiptFile, workerFile })) {
+            const asset = names.find((name) => name.toLowerCase() === file.toLowerCase());
+            if (asset) {
+              throw new Error(
+                `astromache/static-offline ${option} collision with public asset "${asset}".`,
+              );
+            }
           }
         }
       },
       "astro:build:done": async ({ dir }) => {
         const root = fileURLToPath(dir);
-        await assertReceiptDestination(root, receiptFile, options.workerFile ?? "sw.js");
-        // On POSIX a backslash is a literal filename character, not a separator.
-        // Browsers normalize it in URLs, so it cannot name a canonical page.
-        if (
-          sep === "/" &&
-          (await readdir(root, { recursive: true })).some(
-            (path) => path.endsWith("/index.html") && path.includes("\\"),
-          )
-        ) {
-          throw new Error(
-            "astromache/static-offline cannot create canonical page URLs for directory names containing a literal backslash; rename the directory before building.",
-          );
-        }
+        const retained = await assertReceiptDestination(root, receiptFile, workerFile);
+        const { pages, navigationFallback } = await collectPages(
+          root,
+          excludedPages,
+          options.worker?.navigationFallback,
+        );
+        const alias = await prepare404Alias(root, retained);
         try {
-          await mkdir(join(root, "404"), { recursive: true });
-          await copyFile(join(root, "404.html"), join(root, "404/index.html"));
+          const receipt = await offline.generateOfflineWorker(root, {
+            ...options,
+            pages,
+            globIgnores: [...(options.globIgnores ?? []), "**/*.html", receiptFile],
+            worker: {
+              ...options.worker,
+              navigationFallback,
+            },
+            receiptFile: undefined,
+          });
+          receipt.astromache = {
+            workerSha256: sha256(await readFile(join(root, workerFile))),
+            alias404Sha256: alias.digest,
+          };
+          await writeFile(join(root, receiptFile), JSON.stringify(receipt, null, 2), {
+            flag: retained ? "w" : "wx",
+          });
         } catch (error) {
-          if (error.code !== "ENOENT") throw error;
+          await alias.rollback?.();
+          throw error;
         }
-        const pages = (await readdir(root, { recursive: true }))
-          .filter((path) => path === "index.html" || path.endsWith(`${sep}index.html`))
-          .map(
-            (path) =>
-              "/" +
-              path
-                .split(sep)
-                .join("/")
-                .replace(/index\.html$/, ""),
-          )
-          .filter((path) => !excludedPages.includes(path))
-          .sort();
-        await generateOfflineWorker(root, {
-          ...options,
-          pages,
-          globIgnores: [...(options.globIgnores ?? []), "**/*.html"],
-          worker: {
-            ...options.worker,
-            navigationFallback: canonicalFallback(options.worker?.navigationFallback, pages),
-          },
-          receiptFile,
-        });
       },
     },
   };

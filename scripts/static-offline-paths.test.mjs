@@ -45,8 +45,10 @@ async function output(name, files) {
   }
   return directory;
 }
-const build = (directory) =>
-  staticOffline(options).hooks["astro:build:done"]({ dir: pathToFileURL(directory + sep) });
+const build = (directory, extra = {}) =>
+  staticOffline({ ...options, ...extra }).hooks["astro:build:done"]({
+    dir: pathToFileURL(directory + sep),
+  });
 
 test("packed preset maps native nested paths and preserves 404 page generation", async () => {
   const directory = await output("nested café", {
@@ -56,8 +58,37 @@ test("packed preset maps native nested paths and preserves 404 page generation",
   });
   await build(directory);
   const receipt = JSON.parse(await readFile(join(directory, "offline-receipt.json"), "utf8"));
-  assert.deepEqual(receipt.urls, ["/", "/404/", "/keep.css", "/space café/nested/"]);
+  assert.deepEqual(receipt.urls, ["/", "/404/", "/keep.css", "/space%20caf%C3%A9/nested/"]);
   assert.equal(await readFile(join(directory, "404/index.html"), "utf8"), "missing");
+});
+
+test("packed preset separates encoded directory URLs from literal filenames", async () => {
+  const directory = await output("encoded routes", {
+    "notes/café&tea%3F%23/index.html": "reserved",
+    "notes/literal%2F/index.html": "literal percent",
+    "notes/skip&me/index.html": "redirect",
+    "notes/skip%26me/index.html": "different page",
+  });
+  await build(directory, {
+    excludedPages: ["/notes/skip%26me/"],
+    worker: { navigationFallback: "/notes/café&tea%3F%23/index.html" },
+  });
+  const receipt = JSON.parse(await readFile(join(directory, "offline-receipt.json"), "utf8"));
+  assert.deepEqual(receipt.urls, [
+    "/keep.css",
+    "/notes/caf%C3%A9%26tea%253F%2523/",
+    "/notes/literal%252F/",
+    "/notes/skip%2526me/",
+  ]);
+  const worker = await readFile(join(directory, "sw.js"), "utf8");
+  assert.ok(worker.includes('"navigationFallback":"/notes/caf%C3%A9%26tea%253F%2523/"'));
+  const excludedFallback = "/notes/skip%26me/index.html";
+  await build(directory, {
+    excludedPages: ["/notes/skip%26me/"],
+    worker: { navigationFallback: excludedFallback },
+  });
+  const rebuilt = await readFile(join(directory, "sw.js"), "utf8");
+  assert.ok(rebuilt.includes(`"navigationFallback":${JSON.stringify(excludedFallback)}`));
 });
 
 test(

@@ -1,24 +1,72 @@
 import { lstat, mkdir, readFile, readdir, writeFile, realpath } from "node:fs/promises";
+import { createReadStream } from "node:fs";
 import { relative, resolve, dirname, sep, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { SaxesParser } from "saxes";
 import { readDocument, renderedPublication, publicationText, elements } from "./rendered.mjs";
-import { httpURL } from "./metadata.mjs";
+import { canonicalURL, httpURL } from "./metadata.mjs";
 export { publicationHead, markdownURL, jsonForHTML } from "./metadata.mjs";
+import {
+  assertDiscoverySitemap,
+  createDiscoveryManifest,
+  discoveryPage,
+  readDiscoverySitemap,
+  sitemapEntries,
+  verifyDiscoveryRobots,
+} from "./discovery.mjs";
+export {
+  sitemapLastmod,
+  diffDiscoveryManifests,
+  verifyHostedDiscovery,
+  submitIndexNow,
+} from "./discovery.mjs";
+export {
+  discoveryManifestSha256,
+  createNotificationLedger,
+  observeNotificationDeployment,
+  beginNotificationBatch,
+  settleNotificationBatch,
+  recoverNotificationBatch,
+  resetRejectedNotifications,
+} from "./notification-ledger.mjs";
 
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const receipt = "_meta/astromache-publication.json";
-async function files(root, prefix = "") {
+const discoveryReceipt = "_meta/discovery.json";
+function publicationOrigin(value) {
+  const url = httpURL(value, "Publication origin");
+  if (url.href !== url.origin + "/")
+    throw new TypeError("Publication origin must not contain a path, query or fragment");
+  return url.origin;
+}
+const pathKey = (path) => path.normalize("NFC").toLowerCase();
+async function files(root, occupied, prefix = "") {
   const result = [];
   for (const item of await readdir(resolve(root, prefix), { withFileTypes: true })) {
     const name = prefix ? prefix + "/" + item.name : item.name;
     if (item.isSymbolicLink())
       throw new Error(`Publication output must not contain symlinks: ${name}`);
-    if (item.isDirectory()) result.push(...(await files(root, name)));
-    else if (item.isFile()) result.push(name);
+    if (item.isDirectory()) {
+      occupied.directories.add(pathKey(name));
+      result.push(...(await files(root, occupied, name)));
+    } else {
+      occupied.files.add(pathKey(name));
+      if (item.isFile()) result.push(name);
+    }
   }
   return result.sort();
+}
+function reserveOutput(occupied, path) {
+  const key = pathKey(path);
+  if (occupied.files.has(key) || occupied.directories.has(key))
+    throw new Error(`Publication output collision: ${path}; use a clean build`);
+  for (let parent = dirname(key); parent !== "."; parent = dirname(parent)) {
+    if (occupied.files.has(parent))
+      throw new Error(`Publication output collision: ${path} requires a directory at ${parent}`);
+    occupied.directories.add(parent);
+  }
+  occupied.files.add(key);
 }
 function localPath(url, origin) {
   const parsed = httpURL(url);
@@ -54,38 +102,45 @@ async function contained(root, name) {
   }
   return target;
 }
-function xmlValues(xml, wanted) {
+function rssLinks(xml) {
   const parser = new SaxesParser({ xmlns: true });
   const stack = [],
     values = [];
+  let channels = 0;
   let capture;
   parser.on("doctype", () => {
     throw new Error("Publication discovery XML must not contain a doctype");
   });
   parser.on("opentag", (node) => {
-    stack.push(node.local);
-    if (wanted(stack.join("/"))) capture = { depth: stack.length, value: "" };
+    // Extension elements (for example atom:link) do not belong to the RSS vocabulary.
+    stack.push(node.uri ? undefined : node.local);
+    if (stack.length === 1 && stack[0] !== "rss") throw new Error("Invalid RSS root");
+    if (stack.length === 2 && stack[1] === "channel") channels++;
+    if (capture !== undefined) throw new Error("RSS item link must contain text only");
+    if (stack.join("/") === "rss/channel/item/link") capture = "";
   });
   parser.on("text", (value) => {
-    if (capture) capture.value += value;
+    if (capture !== undefined) capture += value;
   });
   parser.on("cdata", (value) => {
-    if (capture) capture.value += value;
+    if (capture !== undefined) capture += value;
   });
   parser.on("closetag", () => {
-    if (capture?.depth === stack.length) {
-      values.push(capture.value.trim());
+    if (capture !== undefined) {
+      values.push(capture.trim());
       capture = undefined;
     }
     stack.pop();
   });
   parser.write(xml).close();
+  if (channels !== 1) throw new Error("RSS requires exactly one channel");
   return values;
 }
 export async function auditPublication(rootDirectory, options = {}) {
   const root = await realpath(rootDirectory);
-  const inventory = await files(root);
-  const origin = httpURL(options.origin, "Publication origin").origin;
+  const occupied = { files: new Set(), directories: new Set() };
+  const inventory = await files(root, occupied);
+  const origin = publicationOrigin(options.origin);
   const documents = [];
   const htmlDocuments = new Map();
   const canonicals = new Map();
@@ -95,7 +150,9 @@ export async function auditPublication(rootDirectory, options = {}) {
     const document = readDocument(html);
     htmlDocuments.set(path, document);
     if (!document.canonical) {
-      if (document.alternate) throw new Error("Markdown alternate has no canonical");
+      if (document.alternate) throw new Error(`Markdown alternate has no canonical: ${path}`);
+      if (options.markdown !== false && document.hasBody && !document.noindex)
+        throw new Error(`Publication body has no canonical: ${path}`);
       continue;
     }
     const item = { path, hash: digest(html), document };
@@ -134,6 +191,7 @@ export async function auditPublication(rootDirectory, options = {}) {
       throw new Error(`Canonical target does not declare the same identity: ${url}`);
   }
   const requireCanonical = (url, surface) => {
+    canonicalURL(url, surface + " URL");
     if (!canonicals.has(url) && noindexCanonicals.has(url))
       throw new Error(`${surface} advertises noindex content: ${url}`);
     if (!canonicals.has(url) || !resolves(url))
@@ -148,28 +206,97 @@ export async function auditPublication(rootDirectory, options = {}) {
     const visit = async (path) => {
       if (visited.has(path)) throw new Error(`Duplicate or cyclic sitemap: ${path}`);
       visited.add(path);
-      const xml = await readLocal(path);
-      for (const child of xmlValues(xml, (key) => key === "sitemapindex/sitemap/loc")) {
-        const local = localPath(child, origin);
-        if (local === undefined)
-          throw new Error("Sitemap index must stay on the publication origin");
-        await visit(local);
-      }
-      for (const url of xmlValues(xml, (key) => key === "urlset/url/loc")) {
-        if (advertised.has(url)) throw new Error(`Duplicate sitemap canonical: ${url}`);
-        advertised.add(url);
-        requireCanonical(url, "Sitemap");
+      const parsed = sitemapEntries(await readLocal(path), { discovery: false });
+      for (const { url } of parsed.rows) {
+        if (parsed.root === "sitemapindex") {
+          const local = localPath(canonicalURL(url, "Sitemap index URL"), origin);
+          if (local === undefined)
+            throw new Error("Sitemap index must stay on the publication origin");
+          await visit(local);
+        } else {
+          if (advertised.has(url)) throw new Error(`Duplicate sitemap canonical: ${url}`);
+          advertised.add(url);
+          requireCanonical(url, "Sitemap");
+        }
       }
     };
     await visit(options.sitemap);
   }
-  if (options.feed) {
-    for (const url of xmlValues(
-      await readLocal(options.feed),
-      (key) => key === "rss/channel/item/link",
-    ))
-      requireCanonical(url, "RSS");
+  let discovery;
+  if (options.discovery) {
+    if (!options.sitemap) throw new Error("Discovery requires a configured sitemap");
+    const sitemap = new URL(options.sitemap, origin + "/").href;
+    const routeSet = (paths, label) => {
+      if (!Array.isArray(paths)) throw new TypeError(label + " requires an array of exact routes");
+      const result = new Set();
+      for (const path of paths) {
+        const url = new URL(path, origin);
+        if (
+          typeof path !== "string" ||
+          !path.startsWith("/") ||
+          path.startsWith("//") ||
+          url.origin !== origin ||
+          url.pathname !== path ||
+          url.search ||
+          url.hash ||
+          result.has(path)
+        )
+          throw new Error("Invalid or duplicate " + label + " route: " + path);
+        result.add(path);
+      }
+      return result;
+    };
+    const excluded = routeSet(options.discovery.excludePaths ?? [], "excluded");
+    const configured = options.discovery.expectedRoutes;
+    const inventoryFile = options.discovery.expectedRoutesFile;
+    if ((configured === undefined) === (inventoryFile === undefined))
+      throw new Error("Discovery requires exactly one expected route inventory");
+    const expected = routeSet(
+      inventoryFile === undefined ? configured : JSON.parse(await readLocal(inventoryFile)),
+      "expected",
+    );
+    for (const path of excluded)
+      if (expected.has(path)) throw new Error("Expected route is also excluded: " + path);
+    const pages = [];
+    const media = new Map();
+    const readMedia = (url) => {
+      if (!media.has(url)) {
+        media.set(
+          url,
+          (async () => {
+            const path = localPath(url, origin);
+            if (!inventory.includes(path)) throw new Error("Missing discovery media: " + url);
+            const hash = createHash("sha256");
+            for await (const chunk of createReadStream(await contained(root, path)))
+              hash.update(chunk);
+            return hash.digest("hex");
+          })(),
+        );
+      }
+      return media.get(url);
+    };
+    for (const [url] of canonicals) {
+      const parsed = new URL(url);
+      if (parsed.origin !== origin || excluded.has(parsed.pathname)) continue;
+      const target = targetPath(url);
+      const document = htmlDocuments.get(target);
+      if (document?.canonical?.href !== url || document.noindex)
+        throw new Error("Discovery requires an indexable canonical destination: " + url);
+      if (!expected.delete(parsed.pathname))
+        throw new Error("Unexpected indexable canonical: " + url);
+      pages.push(await discoveryPage(document, readMedia));
+    }
+    if (expected.size)
+      throw new Error("Missing expected indexable canonical: " + [...expected].join(", "));
+    discovery = createDiscoveryManifest({ origin, sitemap, pages });
+    verifyDiscoveryRobots(await readLocal("robots.txt"), sitemap);
+    assertDiscoverySitemap(
+      discovery,
+      await readDiscoverySitemap(origin, sitemap, (url) => readLocal(localPath(url, origin))),
+    );
   }
+  if (options.feed)
+    for (const url of rssLinks(await readLocal(options.feed))) requireCanonical(url, "RSS");
   let searchOutput;
   if (options.searchIndex) {
     const snapshot = JSON.parse(await readLocal(options.searchIndex));
@@ -200,18 +327,7 @@ export async function auditPublication(rootDirectory, options = {}) {
     const path = localPath(rendered.alternate, origin);
     if (!path?.startsWith("_markdown/"))
       throw new Error("Markdown must use the publication's static namespace");
-    if (
-      [...planned.keys()].some(
-        (name) => name.normalize("NFC").toLowerCase() === path.normalize("NFC").toLowerCase(),
-      )
-    )
-      throw new Error(`Duplicate Markdown destination: ${path}`);
-    if (
-      inventory.some(
-        (name) => name.normalize("NFC").toLowerCase() === path.normalize("NFC").toLowerCase(),
-      )
-    )
-      throw new Error(`Markdown output collision: ${path}; use a clean build`);
+    reserveOutput(occupied, path);
     for (const asset of rendered.assets) {
       const local = localPath(asset, origin);
       if (local !== undefined && !inventory.includes(local))
@@ -224,7 +340,7 @@ export async function auditPublication(rootDirectory, options = {}) {
       const target = targetPath(url);
       if (!target) throw new Error(`Missing publication link target: ${link}`);
       const fragment = decodeURIComponent(url.hash.slice(1).split(":~:")[0]);
-      if (fragment && target.endsWith(".html")) {
+      if (fragment && !/^top$/i.test(fragment) && target.endsWith(".html")) {
         const targetDocument = htmlDocuments.get(target);
         if (
           !targetDocument ||
@@ -247,8 +363,13 @@ export async function auditPublication(rootDirectory, options = {}) {
       sha256: digest(rendered.markdown),
     });
   }
-  if (inventory.some((name) => name.startsWith("_markdown/")) || inventory.includes(receipt))
+  if (inventory.some((name) => name.startsWith("_markdown/")))
     throw new Error("Stale or consumer-owned publication output; use a clean build");
+  if (discovery) {
+    reserveOutput(occupied, discoveryReceipt);
+    planned.set(discoveryReceipt, JSON.stringify(discovery, null, 2) + "\n");
+  }
+  reserveOutput(occupied, receipt);
   for (const path of [...planned.keys(), receipt]) await contained(root, path);
   return {
     root,
@@ -256,6 +377,7 @@ export async function auditPublication(rootDirectory, options = {}) {
     generated,
     planned,
     searchOutput,
+    discovery,
     html: documents.map(({ path, hash }) => ({ path, sha256: hash })),
   };
 }
@@ -272,6 +394,7 @@ export async function buildPublication(directory, options) {
     schemaVersion: 1,
     html: result.html,
     documents: result.generated,
+    ...(result.discovery === undefined ? {} : { discovery: result.discovery }),
     ...(result.searchOutput === undefined ? {} : { searchSha256: digest(result.searchOutput) }),
   };
   const target = await contained(result.root, receipt);
@@ -281,9 +404,7 @@ export async function buildPublication(directory, options) {
 }
 export default function staticPublication(options) {
   if (!options || !options.origin) throw new TypeError("staticPublication requires an origin");
-  const suppliedOrigin = httpURL(options.origin);
-  if (suppliedOrigin.pathname !== "/" || suppliedOrigin.search || suppliedOrigin.hash)
-    throw new TypeError("Publication origin must not contain a path, query or fragment");
+  const origin = publicationOrigin(options.origin);
   if (options.markdown !== undefined && typeof options.markdown !== "boolean")
     throw new TypeError("markdown must be a boolean");
   if (options.renderedSearch && !options.searchIndex)
@@ -296,11 +417,10 @@ export default function staticPublication(options) {
           typeof path !== "string" ||
           !path.startsWith("/") ||
           path.startsWith("//") ||
-          new URL(path, suppliedOrigin).pathname !== path,
+          new URL(path, origin).pathname !== path,
       ))
   )
     throw new TypeError("externalRoutes requires exact root-relative paths");
-  const origin = suppliedOrigin.origin;
   return {
     name: "astromache-static-publication",
     hooks: {

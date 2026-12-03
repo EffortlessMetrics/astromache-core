@@ -36,13 +36,47 @@ export function prefersMarkdown(accept = "") {
   );
 }
 
+function isAsset(response, url, mediaType) {
+  return (
+    response.status === 200 &&
+    !response.redirected &&
+    (!response.url || response.url === url.href) &&
+    response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() === mediaType
+  );
+}
+
+function discard(response) {
+  response.body?.cancel().catch(() => {});
+}
+
+async function ownsAlternate(canonical, alternate, fetchAsset, signal, alternates) {
+  if (alternates !== undefined) return alternates.get(canonical.href) === alternate.href;
+  const url = new URL("/_meta/astromache-publication.json", canonical);
+  const response = await fetchAsset(
+    new Request(url, { headers: { accept: "application/json" }, redirect: "manual", signal }),
+  );
+  if (!isAsset(response, url, "application/json")) {
+    discard(response);
+    return false;
+  }
+  const receipt = await response.json();
+  return (
+    receipt?.schemaVersion === 1 &&
+    Array.isArray(receipt.documents) &&
+    receipt.documents.some(
+      (entry) => entry?.canonical === canonical.href && entry.markdown === alternate.href,
+    )
+  );
+}
+
 /** Optional adapter helper, never installed by the static publishing integration.
  * Pass a static-asset fetcher, NOT a recursive fetch to the public Worker route.
  * Provider quota bypass must be configured outside this function.
  */
-export async function negotiateMarkdown(request, fetchAsset) {
+export async function negotiateMarkdown(request, fetchAsset, alternates) {
   const original = new URL(request.url);
   if (
+    !["http:", "https:"].includes(original.protocol) ||
     !["GET", "HEAD"].includes(request.method) ||
     original.pathname.startsWith("/_markdown/") ||
     request.headers.has("authorization") ||
@@ -50,30 +84,45 @@ export async function negotiateMarkdown(request, fetchAsset) {
   )
     return fetchAsset(request);
   let response;
-  try {
-    if (prefersMarkdown(request.headers.get("accept") ?? "")) {
-      const canonical = new URL(original);
-      canonical.search = "";
-      canonical.hash = "";
-      const target = markdownURL(canonical);
-      target.search = original.search;
-      const headers = new Headers(request.headers);
-      // An HTML validator must never produce a Markdown 304 (or an HTML byte range).
-      for (const name of ["if-none-match", "if-modified-since", "range", "if-range"])
-        headers.delete(name);
-      response = await fetchAsset(
-        new Request(target, { method: request.method, headers, signal: request.signal }),
-      );
+  if (prefersMarkdown(request.headers.get("accept") ?? "")) {
+    const canonical = new URL(original);
+    canonical.search = "";
+    canonical.hash = "";
+    const alternate = markdownURL(canonical);
+    const headers = new Headers(request.headers);
+    // Probe the full representations. On fallback the original validators and range still apply.
+    const conditions = ["if-none-match", "if-modified-since", "range", "if-range"];
+    const conditional = conditions.some((name) => headers.has(name));
+    for (const name of conditions) headers.delete(name);
+    try {
+      const page = await fetchAsset(new Request(request, { headers, redirect: "manual" }));
+      if (conditional) discard(page);
+      else response = page;
       if (
-        !response.ok ||
-        !/^text\/markdown(?:;|$)/i.test(response.headers.get("content-type") ?? "")
-      )
-        response = undefined;
+        isAsset(page, original, "text/html") &&
+        (await ownsAlternate(canonical, alternate, fetchAsset, request.signal, alternates))
+      ) {
+        const target = new URL(original);
+        target.pathname = alternate.pathname;
+        const markdown = await fetchAsset(
+          new Request(target, {
+            method: request.method,
+            headers,
+            redirect: "manual",
+            signal: request.signal,
+          }),
+        );
+        if (isAsset(markdown, target, "text/markdown")) {
+          if (response) discard(response);
+          response = markdown;
+        } else discard(markdown);
+      }
+    } catch {
+      /* The public HTML page remains the baseline when negotiation is unavailable. */
     }
-  } catch {
-    /* The public HTML page remains the baseline. */
   }
   response ??= await fetchAsset(request);
+  if (response.status === 0) return response;
   const headers = new Headers(response.headers);
   const vary = new Set(
     (headers.get("vary") ?? "")
@@ -81,7 +130,7 @@ export async function negotiateMarkdown(request, fetchAsset) {
       .map((s) => s.trim())
       .filter(Boolean),
   );
-  if (![...vary].some((s) => s.toLowerCase() === "accept")) vary.add("Accept");
+  if (!vary.has("*") && ![...vary].some((s) => s.toLowerCase() === "accept")) vary.add("Accept");
   headers.set("vary", [...vary].join(", "));
   // Host-specific variant caching is not presumed. Direct asset URLs remain cacheable.
   headers.set("cache-control", "private, no-store");

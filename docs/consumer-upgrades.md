@@ -32,7 +32,7 @@ For a bundled `astromache` upgrade in that starter, before qualification:
 
 - Update `STARTER-DELIVERY.json`'s `archives.astromache` entry with the accepted archive's `file`, `version` and `sha256`, and its `sourceCommits["astromache-core"]` with the accepted source identity.
 - Align the active version, hash and source provenance in `candidate-artifacts.json`; retain the previous entry and archive as the rollback choice. Update only the library being upgraded, leaving independent specialist receipts unchanged.
-- Run `bun run verify:licenses`, `pnpm test:licenses` and `bun run qualify` after the frozen reinstall. Record acceptance only for checks actually run against the new delivery; prior acceptance fields do not qualify new bytes.
+- Run `pnpm verify:licenses`, `pnpm test:licenses` and `pnpm qualify` after the frozen reinstall. Record acceptance only for checks actually run against the new delivery; prior acceptance fields do not qualify new bytes.
 
 These files belong to the application, outside the core package. Ordinary consumers without these inventories do not need to create them. For a confirmed exact registry upgrade, follow the starter's registry instructions: its guard binds the exact pin to the installed name/version and leaves historical bundled receipts unchanged. Core historical export fixtures use different receipt schemas and are not replacement inventories for the branded starter.
 

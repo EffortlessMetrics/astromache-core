@@ -44,7 +44,7 @@
     "@effortlessmetrics/astro-offline": "file:vendor/effortlessmetrics-astro-offline-0.1.6.tgz",
     "@playwright/test": "1.58.2",
     "@types/node": "24.10.1",
-    "astro": "7.3.5",
+    "astro": "7.4.2",
     "pnpm": "10.28.0",
     "tsrs": "0.18.0-ts7.1.0-dev.20260929",
     "typescript": "6.0.3",
@@ -59,8 +59,5 @@
     "node": ">=24.19.0 <25"
   },
   "packageManager": "bun@1.4.3",
-  "patchedDependencies": {
-    "astro@7.3.5": "patches/astro@7.3.5.patch"
-  },
   "trustedDependencies": []
 }

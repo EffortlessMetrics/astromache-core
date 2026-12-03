@@ -11,7 +11,7 @@ a separate release decision. Reserve `latest` for an accepted stable release.
 
 Version 0.3.0 has 22 explicit source subpaths. Components and TypeScript modules remain source for the consumer compiler/bundler; no root export or precompiled JavaScript entry is promised. Astro ^7.3.5 is the peer range, with exact 7.3.5 qualified on Node 24.19.x. The optional offline peer is independently owned and released. The package does not include private content, starter branding, deployment configuration or automatic hosting changes. See the shipped README and static publishing guide for the supported contracts.
 
-The current candidate has 34 explicit export mappings. These include the profile,
+The current producer uses released Astro 7.4.2. Stock and historical consumer fixtures continue to verify 7.3.5. The current candidate has 34 explicit export mappings. These include the profile,
 directory, article sharing-card and static-publication APIs. The package manifest
 defines the inventory checked by the installed-consumer qualification.
 

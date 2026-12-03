@@ -100,7 +100,6 @@ const dir = join(run, "neutral");
 await mkdir(dir);
 await cp("consumers/neutral/src", join(dir, "src"), { recursive: true });
 await cp("consumers/neutral/public", join(dir, "public"), { recursive: true });
-await cp("patches", join(dir, "patches"), { recursive: true });
 const manifest = JSON.parse(await readFile("consumers/neutral/package.json", "utf8"));
 manifest.dependencies["astromache"] = `file:${tarball}`;
 const workspacePackage = JSON.parse(await readFile("package.json", "utf8"));
@@ -111,7 +110,6 @@ manifest.devDependencies = {
   "typescript-native": workspacePackage.devDependencies["typescript-native"],
 };
 manifest.overrides = workspacePackage.overrides;
-manifest.patchedDependencies = workspacePackage.patchedDependencies;
 manifest.trustedDependencies = [];
 await writeFile(join(dir, "package.json"), JSON.stringify(manifest, null, 2));
 await cp("bunfig.toml", join(dir, "bunfig.toml"));

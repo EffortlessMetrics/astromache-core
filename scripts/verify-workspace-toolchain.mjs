@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
 
 const require = createRequire(import.meta.url);
 const [major, minor] = process.versions.node.split(".").map(Number);
@@ -24,17 +21,11 @@ const languageService = fromAstroCheck("typescript");
 assert.equal(languageService.version, "6.0.3");
 assert.equal(typeof languageService.createProgram, "function");
 
-const astro = dirname(require.resolve("astro/package.json"));
-for (const [file, digest] of [
-  ["components/Picture.astro", "6449283ec992906962355d8db10d467c5fc1abd02a9445d9767ca6c0d5238a4c"],
-  ["types/fonts.d.ts", "2b2398810294247a00131a56b6e98900981f1cea2f48d8e976ae59a77230db81"],
-]) {
-  assert.equal(
-    createHash("sha256")
-      .update(readFileSync(join(astro, file)))
-      .digest("hex"),
-    digest,
-    file,
-  );
-}
-console.log("Verified Bun 1.4.3, shared Vite core 1.3.0 and both patched Astro 7.3.5 files.");
+const astro = require("astro/package.json");
+assert.equal(astro.version, "7.4.2");
+assert.equal(astro.dependencies.vite, "^8.3.4");
+const fromAstro = createRequire(require.resolve("astro/package.json"));
+assert.equal(fromAstro("vite").version, "8.3.4");
+console.log(
+  "Verified Bun 1.4.3, released Astro 7.4.2, Vite 8.3.4 and the TypeScript 6 program API.",
+);

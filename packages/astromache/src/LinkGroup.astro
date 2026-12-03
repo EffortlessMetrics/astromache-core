@@ -5,19 +5,43 @@ export type Props = LinkGroupProps;
 const { id, title, layout, links, showHeading, iconOnly } = linkGroupProps(Astro.props);
 ---
 
-<section id={id} aria-labelledby={showHeading ? id + "-title" : undefined} aria-label={showHeading ? undefined : title} class="directory-link-group">
+<section
+  id={id}
+  aria-labelledby={showHeading ? id + "-title" : undefined}
+  aria-label={showHeading ? undefined : title}
+  class="directory-link-group"
+>
   {showHeading && <h2 id={id + "-title"}>{title}</h2>}
   <ul role="list" class:list={["directory-links", { "directory-links-stack": layout === "stack" }]}>
-    {links.map(link => <li>
-      <a href={link.href} rel={link.rel} aria-label={iconOnly ? link.label : undefined} class:list={{ "directory-icon-only": iconOnly }}>
-        {link.iconSrc && <span class="directory-icon" aria-hidden="true" style={`mask-image:url("${link.iconSrc}")`}></span>}
-        {!iconOnly && <span class="directory-link-copy">
-          <span class="directory-link-label">{link.label}</span>
-          {link.description && <small>{link.description}</small>}
-        </span>}
-        {link.external && <span class="directory-external" aria-hidden="true">↗</span>}
-      </a>
-    </li>)}
+    {links.map((link) => (
+      <li>
+        <a
+          href={link.href}
+          rel={link.rel}
+          aria-label={iconOnly ? link.label : undefined}
+          class:list={{ "directory-icon-only": iconOnly }}
+        >
+          {link.iconSrc && (
+            <span
+              class="directory-icon"
+              aria-hidden="true"
+              style={`mask-image:url("${link.iconSrc}")`}
+            ></span>
+          )}
+          {!iconOnly && (
+            <span class="directory-link-copy">
+              <span class="directory-link-label">{link.label}</span>
+              {link.description && <small>{link.description}</small>}
+            </span>
+          )}
+          {link.external && (
+            <span class="directory-external" aria-hidden="true">
+              ↗
+            </span>
+          )}
+        </a>
+      </li>
+    ))}
   </ul>
 </section>
 

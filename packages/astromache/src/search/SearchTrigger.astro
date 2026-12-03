@@ -6,6 +6,7 @@ interface Props {
 }
 const { id = "search-toggle", label, title } = Astro.props;
 ---
+
 <button class="icon-button" {id} type="button" aria-label={label} {title}>
   <slot>
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

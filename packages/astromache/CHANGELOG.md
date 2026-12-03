@@ -1,3 +1,8 @@
+## 0.4.0-site.5 — unpublished candidate
+
+- Produce the source archive with Bun 1.4.3 and qualify it with the Vite+ 1.3.0 toolchain. The package retains the public exports, Astro peer contract and licenses from `0.4.0-site.4`.
+- Format the shipped Astro source with Oxfmt's Prettier-backed Astro formatter. Qualify the new archive under its own version.
+
 ## 0.4.0-site.4 — unpublished candidate
 
 - Combine publication discovery and notifications with article sharing cards, directory and profile composition.

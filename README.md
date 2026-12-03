@@ -1,6 +1,6 @@
 # Astromache core
 
-Reusable public machinery for the [astromache starter](https://github.com/EffortlessMetrics/astromache). This repository owns the npm identity `astromache`. Unpublished candidate **0.4.0-site.4** combines static article sharing cards, directory and profile composition, and opt-in publication discovery and notification primitives. Use the exact reviewed archive until a release receipt verifies registry availability. Existing published versions and historical candidate archives remain immutable.
+Reusable public machinery for the [astromache starter](https://github.com/EffortlessMetrics/astromache). This repository owns the npm identity `astromache`. Unpublished candidate **0.4.0-site.5** combines static article sharing cards, directory and profile composition, and opt-in publication discovery and notification primitives. Use the exact reviewed archive until a release receipt verifies registry availability. Existing published versions and historical candidate archives remain immutable.
 
 The branded repository is the small editable starter. This core retains package source, public regression consumers and historical producer fixtures. Offline and static-search remain independent specialist packages. Private sites consume packages as siblings; no private site source or Git history is imported here.
 

@@ -1,4 +1,6 @@
-# astromache 0.4.0-site.4 — unpublished candidate
+# astromache 0.4.0-site.5 — unpublished candidate
+
+This candidate is distributed as Astro and TypeScript source in a Bun-produced archive. Existing consumers can install it with their own package manager.
 
 Reusable publication components and static publishing for Astro. Source: https://github.com/EffortlessMetrics/astromache-core. The small editable starter is https://github.com/EffortlessMetrics/astromache; real sites consume the libraries independently.
 
@@ -56,7 +58,13 @@ Public templates may opt into `astromache/fonts.css` for unmodified IBM Plex San
 ---
 import Document from "astromache/document";
 ---
-<Document title="Example" description="Consumer-owned publication" canonical={new URL("https://example.com/")} language="en">
+
+<Document
+  title="Example"
+  description="Consumer-owned publication"
+  canonical={new URL("https://example.com/")}
+  language="en"
+>
   <link slot="head" rel="stylesheet" href="/publication.css" />
   <nav slot="header">Consumer navigation</nav>
   <h1>Consumer content</h1>
@@ -100,11 +108,22 @@ import Publication from "astromache/publication";
 import Profile from "astromache/profile";
 import "astromache/publication.css";
 ---
-<Publication title="Example author" description="About, talks and profile links" canonical={new URL("https://example.com/")} language="en">
-  <Profile title="Example author" links={[{label: "Profile", href: "https://profiles.example/person/", rel: "me"}]}>
+
+<Publication
+  title="Example author"
+  description="About, talks and profile links"
+  canonical={new URL("https://example.com/")}
+  language="en"
+>
+  <Profile
+    title="Example author"
+    links={[{ label: "Profile", href: "https://profiles.example/person/", rel: "me" }]}
+  >
     <img slot="portrait" src="/portrait.jpg" alt="Example author" width="192" height="192" />
     <p>Consumer-authored biography.</p>
-    <Fragment slot="speaking"><a href="/speaking/">Talks and recordings</a></Fragment>
+    <Fragment slot="speaking">
+      <a href="/speaking/">Talks and recordings</a>
+    </Fragment>
   </Profile>
 </Publication>
 ```

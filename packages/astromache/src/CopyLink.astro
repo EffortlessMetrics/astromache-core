@@ -12,14 +12,21 @@ const {
   url = Astro.url.href,
   text = "Copy link",
   class: className,
-  resetMs = 2000, copiedText = "Copied link", failedText = "Failed to copy",
+  resetMs = 2000,
+  copiedText = "Copied link",
+  failedText = "Failed to copy",
 } = Astro.props;
-if(!Number.isFinite(resetMs)||resetMs<0)throw new RangeError("Copy feedback delay must be nonnegative");
+if (!Number.isFinite(resetMs) || resetMs < 0)
+  throw new RangeError("Copy feedback delay must be nonnegative");
 ---
 
 <button
   class={`copy-link-btn ${className || ""}`}
-  type="button" data-url={url} data-reset-ms={resetMs} data-copied-text={copiedText} data-failed-text={failedText}
+  type="button"
+  data-url={url}
+  data-reset-ms={resetMs}
+  data-copied-text={copiedText}
+  data-failed-text={failedText}
   aria-label={text}
   title={text}
 >
@@ -112,15 +119,14 @@ if(!Number.isFinite(resetMs)||resetMs<0)throw new RangeError("Copy feedback dela
 
 <script>
   function initCopyLink() {
-    const buttons =
-      document.querySelectorAll<HTMLButtonElement>(".copy-link-btn");
+    const buttons = document.querySelectorAll<HTMLButtonElement>(".copy-link-btn");
 
-    buttons.forEach(button => {
+    buttons.forEach((button) => {
       if (button.dataset.copyLinkReady === "true") return;
       button.dataset.copyLinkReady = "true";
-      const copiedText=button.dataset.copiedText||"Copied link";
-      const failedText=button.dataset.failedText||"Failed to copy";
-      const resetMs=Number(button.dataset.resetMs||2000);
+      const copiedText = button.dataset.copiedText || "Copied link";
+      const failedText = button.dataset.failedText || "Failed to copy";
+      const resetMs = Number(button.dataset.resetMs || 2000);
       const originalText = button.querySelector(".copy-text")?.textContent || "Copy link";
       const originalLabel = button.getAttribute("aria-label") || originalText;
       let resetTimer: ReturnType<typeof setTimeout> | undefined;
@@ -193,4 +199,3 @@ if(!Number.isFinite(resetMs)||resetMs<0)throw new RangeError("Copy feedback dela
   initCopyLink();
   document.addEventListener("astro:page-load", initCopyLink);
 </script>
-

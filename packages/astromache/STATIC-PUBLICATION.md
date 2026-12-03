@@ -43,13 +43,21 @@ import Head from "astromache/publication-head";
 const canonical = new URL("/notes/example/", Astro.site);
 const metadata = { title: "Example", description: "An example publication", canonical };
 ---
+
 <Document {...metadata} language="en">
-  <Head slot="head" {...metadata} type="article" markdown={true}
+  <Head
+    slot="head"
+    {...metadata}
+    type="article"
+    markdown={true}
     author={{ name: "The publication's actual author" }}
-    published={new Date("2026-01-01T00:00:00Z")} />
+    published={new Date("2026-01-01T00:00:00Z")}
+  />
   <h1>Example</h1>
   <p data-publication-source>Actual source attribution, when applicable.</p>
-  <article data-publication-body><p>Published content.</p></article>
+  <article data-publication-body>
+    <p>Published content.</p>
+  </article>
 </Document>
 ```
 

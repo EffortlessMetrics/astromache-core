@@ -2,8 +2,9 @@
 
 The core repository owns the public npm package `astromache`. The additive publication and static-publishing API is prepared as version `0.3.0`; the intended stable npm channel is `latest`. Preparation and dry runs do not establish registry publication. Previously published versions and historical candidate archives are immutable.
 
-The active source candidate is `0.4.0-site.4` and uses exact-archive staging
-qualification. Registry publication and selection of a stable channel require
+The active source candidate is `0.4.0-site.5` and uses exact-archive staging
+qualification with the Bun-produced archive. Keep the previous `0.4.0-site.4`
+archive and its receipt under their original identity. Registry publication and selection of a stable channel require
 a separate release decision. Reserve `latest` for an accepted stable release.
 
 ## Supported contract

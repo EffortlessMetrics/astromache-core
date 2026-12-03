@@ -38,7 +38,13 @@ Public templates may opt into `astromache/fonts.css` for unmodified IBM Plex San
 ---
 import Document from "astromache/document";
 ---
-<Document title="Example" description="Consumer-owned publication" canonical={new URL("https://example.com/")} language="en">
+
+<Document
+  title="Example"
+  description="Consumer-owned publication"
+  canonical={new URL("https://example.com/")}
+  language="en"
+>
   <link slot="head" rel="stylesheet" href="/publication.css" />
   <nav slot="header">Consumer navigation</nav>
   <h1>Consumer content</h1>

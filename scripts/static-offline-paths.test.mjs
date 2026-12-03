@@ -67,19 +67,28 @@ test("packed preset separates encoded directory URLs from literal filenames", as
     "notes/café&tea%3F%23/index.html": "reserved",
     "notes/literal%2F/index.html": "literal percent",
     "notes/skip&me/index.html": "redirect",
+    "notes/skip%26me/index.html": "different page",
   });
   await build(directory, {
     excludedPages: ["/notes/skip%26me/"],
-    worker: { navigationFallback: "/notes/caf%C3%A9%26tea%253F%2523/index.html" },
+    worker: { navigationFallback: "/notes/café&tea%3F%23/index.html" },
   });
   const receipt = JSON.parse(await readFile(join(directory, "offline-receipt.json"), "utf8"));
   assert.deepEqual(receipt.urls, [
     "/keep.css",
     "/notes/caf%C3%A9%26tea%253F%2523/",
     "/notes/literal%252F/",
+    "/notes/skip%2526me/",
   ]);
   const worker = await readFile(join(directory, "sw.js"), "utf8");
   assert.ok(worker.includes('"navigationFallback":"/notes/caf%C3%A9%26tea%253F%2523/"'));
+  const excludedFallback = "/notes/skip%26me/index.html";
+  await build(directory, {
+    excludedPages: ["/notes/skip%26me/"],
+    worker: { navigationFallback: excludedFallback },
+  });
+  const rebuilt = await readFile(join(directory, "sw.js"), "utf8");
+  assert.ok(rebuilt.includes(`"navigationFallback":${JSON.stringify(excludedFallback)}`));
 });
 
 test(

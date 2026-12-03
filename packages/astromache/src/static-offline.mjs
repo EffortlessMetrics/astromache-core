@@ -192,13 +192,19 @@ async function prepare404Alias(root, retained) {
   };
 }
 
-async function collectPages(root, excludedPages) {
+function resolvePageUrl(path, urls) {
+  // An exact public URL wins when another literal filename contains its escapes.
+  if (urls.has(path) || typeof path !== "string") return path;
+  const encoded = path.split("/").map(encodeURIComponent).join("/");
+  return urls.has(encoded) ? encoded : path;
+}
+
+async function collectPages(root, excludedPages, fallbackPath) {
   const files = await readdir(root, { recursive: true });
   // Include the 404 alias in the plan before preparing any generated output.
   const alias = join("404", "index.html");
   if (files.includes("404.html") && !files.includes(alias)) files.push(alias);
-  const pages = [];
-  const urls = [];
+  const urls = new Map();
   for (const file of files.sort()) {
     if (file !== "index.html" && !file.endsWith(`${sep}index.html`)) continue;
     const segments = file.split(sep).slice(0, -1);
@@ -207,31 +213,41 @@ async function collectPages(root, excludedPages) {
         "astromache/static-offline cannot create canonical page URLs for directory names containing a literal backslash; rename the directory before building.",
       );
     }
-    const raw = "/" + [...segments, ""].join("/");
     const url = offline.directoryPageUrl
       ? offline.directoryPageUrl(segments)
       : "/" + [...segments.map(encodeURIComponent), ""].join("/");
-    if (excludedPages.includes(url) || excludedPages.includes(raw)) continue;
+    urls.set(url, segments);
+  }
+  const excluded = new Set(excludedPages.map((path) => resolvePageUrl(path, urls)));
+  const fallback = canonicalFallback(fallbackPath, urls);
+  const pages = [];
+  for (const [url, segments] of urls) {
+    if (excluded.has(url)) continue;
+    if (offline.directoryPageUrl) {
+      pages.push(segments);
+      continue;
+    }
+    const raw = "/" + [...segments, ""].join("/");
     // Earlier peers pass string paths through the browser URL parser, which
     // already escapes spaces and Unicode. Keep those working older builds.
-    if (!offline.directoryPageUrl && new URL("https://offline.invalid" + raw).pathname !== url) {
+    if (new URL("https://offline.invalid" + raw).pathname !== url) {
       throw new Error(
         `astromache/static-offline requires @effortlessmetrics/astro-offline >=0.1.6 for encoded directory URL "${url}".`,
       );
     }
-    pages.push(offline.directoryPageUrl ? segments : raw);
-    urls.push(url);
+    pages.push(raw);
   }
-  return { pages, urls };
+  return { pages, navigationFallback: excluded.has(fallback) ? fallbackPath : fallback };
 }
 
 function canonicalFallback(path, pages) {
   if (!path) return path;
   // Resolve only an actual generated directory page, never an arbitrary URL.
-  const canonical = path?.endsWith("/index.html")
+  const directory = path.endsWith("/index.html")
     ? path.slice(0, -"index.html".length)
-    : path + "/";
-  return pages.includes(canonical) ? canonical : path;
+    : path.replace(/\/?$/, "/");
+  const canonical = resolvePageUrl(directory, pages);
+  return pages.has(canonical) ? canonical : path;
 }
 /** Canonical static directory pages; site-owned redirects must be excluded. */
 export default function staticOffline({ excludedPages = [], ...options }) {
@@ -275,7 +291,11 @@ export default function staticOffline({ excludedPages = [], ...options }) {
       "astro:build:done": async ({ dir }) => {
         const root = fileURLToPath(dir);
         const retained = await assertReceiptDestination(root, receiptFile, workerFile);
-        const { pages, urls } = await collectPages(root, excludedPages);
+        const { pages, navigationFallback } = await collectPages(
+          root,
+          excludedPages,
+          options.worker?.navigationFallback,
+        );
         const alias = await prepare404Alias(root, retained);
         try {
           const receipt = await offline.generateOfflineWorker(root, {
@@ -284,7 +304,7 @@ export default function staticOffline({ excludedPages = [], ...options }) {
             globIgnores: [...(options.globIgnores ?? []), "**/*.html", receiptFile],
             worker: {
               ...options.worker,
-              navigationFallback: canonicalFallback(options.worker?.navigationFallback, urls),
+              navigationFallback,
             },
             receiptFile: undefined,
           });

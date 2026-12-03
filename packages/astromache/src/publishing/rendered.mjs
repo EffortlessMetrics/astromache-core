@@ -223,8 +223,8 @@ function clean(node, canonical, assets, links, skip) {
     }
     const properties = { ...node.properties };
     for (const key of Object.keys(properties)) if (/^on/i.test(key)) delete properties[key];
-    for (const key of ["href", "src"])
-      if (properties[key]) properties[key] = absolute(properties[key], canonical, key === "src");
+    if (has(node, "href")) properties.href = absolute(properties.href, canonical, false);
+    if (properties.src) properties.src = absolute(properties.src, canonical, true);
     if (node.tagName === "a" && properties.href && /^https?:/i.test(properties.href))
       links.add(properties.href);
     if (node.tagName === "img") {
@@ -314,7 +314,7 @@ export function publicationText(document) {
   return renderedText(selectedBody(document));
 }
 function linkLabel(node) {
-  return node.tagName === "a" && value(node, "href")
+  return node.tagName === "a" && has(node, "href")
     ? String(value(node, "ariaLabel") ?? "").trim()
     : "";
 }

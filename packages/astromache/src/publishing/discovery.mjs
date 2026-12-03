@@ -241,12 +241,41 @@ async function get(fetcher, url) {
   });
 }
 
-// Undici can only reuse a connection after its response is consumed or cancelled.
+// Preserve the received status or validation error when a disconnected body rejects cancellation.
+async function discard(response) {
+  if (!response.bodyUsed) await response.body?.cancel().catch(() => {});
+}
+
+// A scope applies to subsequent comma-separated rules until another crawler is named.
+// Valued directives also contain a colon, but do not change the crawler scope.
+function headerNoindex(response, includeNamedCrawlers = false) {
+  let scope = "";
+  for (const field of (response.headers.get("x-robots-tag") ?? "").toLowerCase().split(",")) {
+    let rule = field.trim();
+    const prefix = /^([\w*-]+)\s*:\s*(.*)$/.exec(rule);
+    if (prefix) {
+      if (
+        ["max-snippet", "max-video-preview", "max-image-preview", "unavailable_after"].includes(
+          prefix[1],
+        )
+      )
+        continue;
+      scope = prefix[1];
+      rule = prefix[2];
+    }
+    if (
+      (!scope || (includeNamedCrawlers && ["googlebot", "bingbot"].includes(scope))) &&
+      /^(?:noindex|none)$/.test(rule)
+    )
+      return true;
+  }
+  return false;
+}
 async function readResponse(response, read) {
   try {
     return await read();
   } finally {
-    if (!response.bodyUsed) await response.body?.cancel();
+    await discard(response);
   }
 }
 
@@ -256,10 +285,7 @@ async function body(fetcher, url, types) {
     const mime = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
     if (response.status !== 200 || !types.includes(mime))
       throw new Error("Hosted discovery response mismatch: " + url + " (" + response.status + ")");
-    if (
-      /\b(?:noindex|none)\b/i.test(response.headers.get("x-robots-tag") ?? "") &&
-      mime === "text/html"
-    )
+    if (mime === "text/html" && headerNoindex(response, true))
       throw new Error("Hosted canonical is noindex: " + url);
     return response.text();
   });
@@ -297,23 +323,31 @@ export async function verifyHostedDiscovery(input, fetcher = fetch) {
     return media.get(url);
   };
   let cursor = 0;
+  let failure;
   await Promise.all(
     Array.from({ length: Math.min(4, manifest.pages.length) }, async () => {
-      while (cursor < manifest.pages.length) {
-        const page = manifest.pages[cursor++];
-        const actual = await discoveryPage(
-          readDocument(await body(fetcher, page.url, ["text/html"])),
-          readMedia,
-        );
-        if (
-          actual.url !== page.url ||
-          actual.lastmod !== page.lastmod ||
-          actual.contentSha256 !== page.contentSha256
-        )
-          throw new Error("Hosted discovery document differs from qualified manifest: " + page.url);
+      try {
+        while (!failure && cursor < manifest.pages.length) {
+          const page = manifest.pages[cursor++];
+          const actual = await discoveryPage(
+            readDocument(await body(fetcher, page.url, ["text/html"])),
+            readMedia,
+          );
+          if (
+            actual.url !== page.url ||
+            actual.lastmod !== page.lastmod ||
+            actual.contentSha256 !== page.contentSha256
+          )
+            throw new Error(
+              "Hosted discovery document differs from qualified manifest: " + page.url,
+            );
+        }
+      } catch (error) {
+        failure ??= { error };
       }
     }),
   );
+  if (failure) throw failure.error;
   return { origin: manifest.origin, pages: manifest.pages.length, sitemap: manifest.sitemap };
 }
 
@@ -341,10 +375,9 @@ export async function submitIndexNow({ previous, current, key }, fetcher = fetch
         throw new Error("Removed URL has an unaccepted redirect destination: " + url);
       }
       if (response.status === 200) {
-        const header = response.headers.get("x-robots-tag") ?? "";
-        if (/\b(?:noindex|none)\b/i.test(header)) return;
+        if (headerNoindex(response)) return;
         const mime = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-        if (mime === "text/html" && hasNoindexDirective(await response.text())) return;
+        if (mime === "text/html" && hasNoindexDirective(await response.text(), ["robots"])) return;
       }
       throw new Error("Removed URL has not been retired in production: " + url);
     });
@@ -368,7 +401,7 @@ export async function submitIndexNow({ previous, current, key }, fetcher = fetch
       batches.push({ urls: urlList, status: null, outcome: "retryable" });
       return { ...delta, complete: false, batches };
     }
-    await response.body?.cancel();
+    await discard(response);
     const status = response.status;
     const outcome =
       status === 200

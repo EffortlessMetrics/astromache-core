@@ -113,10 +113,17 @@ manifest.overrides = workspacePackage.overrides;
 manifest.trustedDependencies = [];
 await writeFile(join(dir, "package.json"), JSON.stringify(manifest, null, 2));
 await cp("bunfig.toml", join(dir, "bunfig.toml"));
+const nodeNext = JSON.parse(await readFile("tsconfig.json", "utf8"));
+nodeNext.include = ["src/**/*.ts"];
+await writeFile(join(dir, "tsconfig.nodenext.json"), JSON.stringify(nodeNext, null, 2));
+await writeFile(
+  join(dir, "src/qualification-metadata.ts"),
+  'import type { PublicationMetadata } from "astromache/metadata";\nexport const title: PublicationMetadata["title"] = "Consumer";\n',
+);
 const native = JSON.parse(await readFile("tsconfig.native.json", "utf8"));
 delete native.extends;
 native.compilerOptions = {
-  ...JSON.parse(await readFile("tsconfig.json", "utf8")).compilerOptions,
+  ...nodeNext.compilerOptions,
   ...native.compilerOptions,
 };
 native.include = ["src/**/*.astro", "src/**/*.ts"];
@@ -145,7 +152,9 @@ assert.ok(
     isAbsolute(checkoutRelative),
   "Packed consumer must be outside the repository",
 );
-execFileSync(process.execPath, ["scripts/check-compiler.mjs", "native", dir], { stdio: "inherit" });
+for (const config of ["tsconfig.nodenext.json", "tsconfig.native.json"]) {
+  execFileSync(process.execPath, ["scripts/check-compiler.mjs", config, dir], { stdio: "inherit" });
+}
 execFileSync(process.execPath, ["scripts/verify-native-diagnostics.mjs", dir], {
   stdio: "inherit",
 });

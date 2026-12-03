@@ -72,6 +72,59 @@ for (const excludedPages of [[], ["/404/"]]) {
   });
 }
 
+test("an unchanged generated alias survives a build without its root 404 source", async (t) => {
+  const root = await fixture(t, { "404.html": "old root" });
+  await build(root);
+  const receipt = () => read(root, "offline-receipt.json").then(JSON.parse);
+  const digest = (await receipt()).astromache.alias404Sha256;
+  assert.match(digest, /^[a-f0-9]{64}$/);
+  await rm(join(root, "404.html"));
+  await build(root);
+  assert.equal((await receipt()).astromache.alias404Sha256, digest);
+  assert.equal(await read(root, "404/index.html"), "old root");
+  await writeFile(join(root, "404.html"), "restored root");
+  await build(root);
+  assert.equal(await read(root, "404/index.html"), "restored root");
+});
+
+for (const kind of ["edited", "missing", "hardlinked", "symlinked", "symlinked directory"]) {
+  test(
+    `a source-free build relinquishes a previously generated alias that is ${kind}`,
+    { skip: kind.startsWith("symlink") && sep !== "/" },
+    async (t) => {
+      const root = await fixture(t, { "404.html": "old root" });
+      const external = await fixture(t, { "index.html": "old root" });
+      const alias = join(root, "404/index.html");
+      await build(root);
+      await rm(join(root, "404.html"));
+      await rm(alias);
+      if (kind === "edited") await writeFile(alias, "authored");
+      if (kind === "hardlinked") await link(join(external, "index.html"), alias);
+      if (kind === "symlinked") await symlink(join(external, "index.html"), alias);
+      if (kind === "symlinked directory") {
+        await rm(join(root, "404"), { recursive: true });
+        await symlink(external, join(root, "404"), "dir");
+      }
+
+      await build(root);
+      assert.equal(
+        JSON.parse(await read(root, "offline-receipt.json")).astromache.alias404Sha256,
+        undefined,
+      );
+      if (kind === "edited") assert.equal(await readFile(alias, "utf8"), "authored");
+      if (kind === "missing") await assert.rejects(readFile(alias), { code: "ENOENT" });
+
+      // Even the old bytes now belong to the application. Restoring the source
+      // must not revive a stale ownership claim.
+      if (kind === "missing" || kind === "edited") await writeFile(alias, "old root");
+      await writeFile(join(root, "404.html"), "restored root");
+      await assert.rejects(build(root), /collision.*404\/index\.html/);
+      assert.equal(await readFile(alias, "utf8"), "old root");
+      assert.equal(await read(external, "index.html"), "old root");
+    },
+  );
+}
+
 test("caching or matching an existing 404 page does not grant overwrite permission", async (t) => {
   const root = await fixture(t, { "404/index.html": "existing page" });
   await build(root);

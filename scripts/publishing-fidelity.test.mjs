@@ -57,6 +57,18 @@ test("link names preserve visible copy and informative image alternatives", () =
   assert.equal(publicationText(page), "Visible title Figure Icon label");
 });
 
+test("an empty href names and links to the current document, while an absent href is a placeholder", () => {
+  const page = document(
+    '<p><a aria-label="This article" href=""><span aria-hidden="true">Icon</span></a></p>' +
+      '<p><a aria-label="Inactive"><span aria-hidden="true">Icon</span></a></p>',
+  );
+  const { markdown, links } = renderedPublication(page);
+  assert.ok(markdown.includes("[This article](https://example.test/article/)"));
+  assert.doesNotMatch(markdown, /Inactive|Icon/);
+  assert.deepEqual(links, ["https://example.test/article/"]);
+  assert.equal(publicationText(page), "This article");
+});
+
 test("main-body publication exports the page without duplicating its heading", () => {
   const page = document("<p>Home contents</p>");
   page.bodyMode = "main";

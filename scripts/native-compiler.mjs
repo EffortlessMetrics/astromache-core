@@ -11,12 +11,12 @@ export const nativeVersion = supportsTsrs
   ? "Version 7.1.0-dev.20260930.4 (tsrs 0.18.0-ts7.1.0-dev.20260929, microsoft/TypeScript@b85298b6a81f)"
   : "Version 7.1.0-dev.20261003.1";
 
-export function nativeArguments(project) {
+export function nativeArguments(project, config) {
   return [
     resolve(project, "node_modules", nativeCompiler),
     "--noEmit",
     "-p",
-    "tsconfig.native.json",
-    "--runExternalCode",
+    config,
+    ...(config === "tsconfig.native.json" ? ["--runExternalCode"] : []),
   ];
 }

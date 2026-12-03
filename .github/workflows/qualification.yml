@@ -40,7 +40,7 @@ jobs:
       - name: Consumer upgrade preservation controls
         run: node --test scripts/publication-preservation.test.mjs scripts/publication-lock-preservation.test.mjs
       - run: bun run vp --version
-      - name: Required native and compatibility compilers, template diagnostics, lint, tests and output
+      - name: NodeNext and Astro mapper programs, template diagnostics, lint, tests and output
         run: bun run qualify
       - name: Report formatter differences on failed source qualification
         if: failure()

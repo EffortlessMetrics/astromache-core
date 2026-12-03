@@ -8,8 +8,8 @@
   "type": "module",
   "scripts": {
     "build": "bun run --filter \"./consumers/*\" build",
-    "typecheck": "node scripts/check-compiler.mjs compatibility",
-    "typecheck:native": "node scripts/check-compiler.mjs native",
+    "typecheck": "node scripts/check-compiler.mjs tsconfig.json",
+    "typecheck:native": "node scripts/check-compiler.mjs tsconfig.native.json",
     "check:astro": "bun run --filter \"./consumers/*\" check:astro",
     "lint": "vp lint packages/ consumers/ scripts/",
     "test": "vp test --run",

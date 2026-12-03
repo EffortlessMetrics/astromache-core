@@ -21,51 +21,31 @@ const { items } = Astro.props as Props;
   aria-labelledby="portfolio-lightbox-title"
 >
   <div class="portfolio-controls">
-    <button
-      id="portfolio-lightbox-close"
-      type="button"
-      class="portfolio-close"
-    >
+    <button id="portfolio-lightbox-close" type="button" class="portfolio-close">
       Close
     </button>
   </div>
 
-  <div
-    class="portfolio-detail-grid"
-  >
+  <div class="portfolio-detail-grid">
     <figure>
-      <img
-        id="portfolio-lightbox-image"
-        alt=""
-        loading="eager"
-      />
+      <img id="portfolio-lightbox-image" alt="" loading="eager" />
     </figure>
 
     <div>
-      <p
-        id="portfolio-lightbox-medium"
-      >
-      </p>
-      <h2
-        id="portfolio-lightbox-title"
-      >
-      </h2>
-      <p
-        id="portfolio-lightbox-intent"
-      >
-      </p>
-      <ul id="portfolio-lightbox-tools" hidden>
-      </ul>
+      <p id="portfolio-lightbox-medium"></p>
+      <h2 id="portfolio-lightbox-title"></h2>
+      <p id="portfolio-lightbox-intent"></p>
+      <ul id="portfolio-lightbox-tools" hidden></ul>
     </div>
   </div>
 </dialog>
 
 <style>
   .portfolio-lightbox {
-    background:var(--portfolio-background,Canvas);
-    color:var(--portfolio-foreground,CanvasText);
-    border:1px solid var(--portfolio-border,currentColor);
-    padding:1rem;
+    background: var(--portfolio-background, Canvas);
+    color: var(--portfolio-foreground, CanvasText);
+    border: 1px solid var(--portfolio-border, currentColor);
+    padding: 1rem;
     inset: 0;
     max-height: calc(100dvh - 2rem);
     max-width: calc(100vw - 2rem);
@@ -77,18 +57,65 @@ const { items } = Astro.props as Props;
     background: rgba(7, 10, 18, 0.82);
     backdrop-filter: blur(10px);
   }
-  .portfolio-lightbox > div:first-child {display:flex;justify-content:flex-end;}
-  .portfolio-lightbox > div:nth-child(2) {max-height:calc(100dvh - 8rem);overflow:auto;}
-  .portfolio-lightbox figure {margin:1rem 0;}
-  .portfolio-lightbox img {width:100%;height:auto;max-height:65dvh;object-fit:contain;}
-  .portfolio-lightbox ul {list-style:none;display:flex;flex-wrap:wrap;gap:0.5rem;padding:0;}
-  .portfolio-lightbox ul[hidden] {display:none;}
-  .portfolio-close {font:inherit;color:inherit;background:transparent;border:1px solid var(--portfolio-border,currentColor);border-radius:0.5rem;padding:0.35rem 0.75rem;cursor:pointer;}
-  .portfolio-close:focus-visible {outline:2px solid var(--portfolio-focus,Highlight);outline-offset:3px;}
-  .portfolio-detail-grid {display:grid;gap:1rem;}
-  #portfolio-lightbox-title {font-size:clamp(1.25rem,2vw,2rem);line-height:1.3;}
-  .portfolio-lightbox :global(.portfolio-tool) {border:1px solid var(--portfolio-border,currentColor);border-radius:1rem;padding:0.2rem 0.6rem;font-size:0.75rem;}
-  @media(min-width:800px) {.portfolio-detail-grid {grid-template-columns:minmax(0,1.6fr) minmax(16rem,1fr);}}
+  .portfolio-lightbox > div:first-child {
+    display: flex;
+    justify-content: flex-end;
+  }
+  .portfolio-lightbox > div:nth-child(2) {
+    max-height: calc(100dvh - 8rem);
+    overflow: auto;
+  }
+  .portfolio-lightbox figure {
+    margin: 1rem 0;
+  }
+  .portfolio-lightbox img {
+    width: 100%;
+    height: auto;
+    max-height: 65dvh;
+    object-fit: contain;
+  }
+  .portfolio-lightbox ul {
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0;
+  }
+  .portfolio-lightbox ul[hidden] {
+    display: none;
+  }
+  .portfolio-close {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--portfolio-border, currentColor);
+    border-radius: 0.5rem;
+    padding: 0.35rem 0.75rem;
+    cursor: pointer;
+  }
+  .portfolio-close:focus-visible {
+    outline: 2px solid var(--portfolio-focus, Highlight);
+    outline-offset: 3px;
+  }
+  .portfolio-detail-grid {
+    display: grid;
+    gap: 1rem;
+  }
+  #portfolio-lightbox-title {
+    font-size: clamp(1.25rem, 2vw, 2rem);
+    line-height: 1.3;
+  }
+  .portfolio-lightbox :global(.portfolio-tool) {
+    border: 1px solid var(--portfolio-border, currentColor);
+    border-radius: 1rem;
+    padding: 0.2rem 0.6rem;
+    font-size: 0.75rem;
+  }
+  @media (min-width: 800px) {
+    .portfolio-detail-grid {
+      grid-template-columns: minmax(0, 1.6fr) minmax(16rem, 1fr);
+    }
+  }
 </style>
 
 <script define:vars={{ items }}>
@@ -119,7 +146,7 @@ const { items } = Astro.props as Props;
     if (dialog.dataset.lightboxBound !== "true") {
       closeButton.addEventListener("click", () => dialog.close());
 
-      dialog.addEventListener("click", event => {
+      dialog.addEventListener("click", (event) => {
         if (event.target !== dialog) return;
         const rect = dialog.getBoundingClientRect();
         const insideBounds =
@@ -136,7 +163,7 @@ const { items } = Astro.props as Props;
       dialog.dataset.lightboxBound = "true";
     }
 
-    const renderItem = index => {
+    const renderItem = (index) => {
       const item = lightboxItems[index];
       if (!item) return;
 
@@ -161,7 +188,7 @@ const { items } = Astro.props as Props;
       }
     };
 
-    document.querySelectorAll("[data-portfolio-trigger]").forEach(trigger => {
+    document.querySelectorAll("[data-portfolio-trigger]").forEach((trigger) => {
       if (!(trigger instanceof HTMLElement)) return;
       if (trigger.dataset.lightboxBound === "true") return;
 
@@ -181,4 +208,3 @@ const { items } = Astro.props as Props;
   document.addEventListener("astro:page-load", initPortfolioLightbox);
   document.addEventListener("astro:after-swap", initPortfolioLightbox);
 </script>
-

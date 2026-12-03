@@ -6,12 +6,26 @@ export interface Props {
   barId?: string;
 }
 
-const { wordsPerMinute = 200, contentSelector = ".post-content", indicatorId = "reading-time", barId = "myBar" } = Astro.props;
-if(!Number.isFinite(wordsPerMinute)||wordsPerMinute<=0)throw new RangeError("Reading speed must be positive");
+const {
+  wordsPerMinute = 200,
+  contentSelector = ".post-content",
+  indicatorId = "reading-time",
+  barId = "myBar",
+} = Astro.props;
+if (!Number.isFinite(wordsPerMinute) || wordsPerMinute <= 0)
+  throw new RangeError("Reading speed must be positive");
 ---
 
-<div class="reading-progress-container" data-words-per-minute={wordsPerMinute} data-content-selector={contentSelector} data-indicator-id={indicatorId} data-bar-id={barId}>
-  <div class="progress-track" aria-hidden="true"><div id={barId} class="publication-progress-bar"></div></div>
+<div
+  class="reading-progress-container"
+  data-words-per-minute={wordsPerMinute}
+  data-content-selector={contentSelector}
+  data-indicator-id={indicatorId}
+  data-bar-id={barId}
+>
+  <div class="progress-track" aria-hidden="true">
+    <div id={barId} class="publication-progress-bar"></div>
+  </div>
   <!-- Reading time indicator -->
   <div class="reading-time" id={indicatorId}>
     <span class="time-remaining"></span>
@@ -21,8 +35,15 @@ if(!Number.isFinite(wordsPerMinute)||wordsPerMinute<=0)throw new RangeError("Rea
 </div>
 
 <style>
-  .progress-track {height:4px;background:var(--background);}
-  .publication-progress-bar {height:4px;width:0;background:var(--accent);}
+  .progress-track {
+    height: 4px;
+    background: var(--background);
+  }
+  .publication-progress-bar {
+    height: 4px;
+    width: 0;
+    background: var(--accent);
+  }
   .reading-progress-container {
     position: fixed;
     top: 0;
@@ -82,7 +103,10 @@ if(!Number.isFinite(wordsPerMinute)||wordsPerMinute<=0)throw new RangeError("Rea
     const config = document.querySelector<HTMLElement>(".reading-progress-container");
     const content = document.querySelector(config?.dataset.contentSelector || ".post-content");
     const timeIndicator = document.getElementById(config?.dataset.indicatorId || "reading-time");
-    const wordsPerMinute = Number(document.querySelector<HTMLElement>(".reading-progress-container")?.dataset.wordsPerMinute ?? 200);
+    const wordsPerMinute = Number(
+      document.querySelector<HTMLElement>(".reading-progress-container")?.dataset.wordsPerMinute ??
+        200,
+    );
     const timeRemaining = timeIndicator?.querySelector(".time-remaining");
     const progressPercent = timeIndicator?.querySelector(".progress-percent");
 
@@ -106,9 +130,7 @@ if(!Number.isFinite(wordsPerMinute)||wordsPerMinute<=0)throw new RangeError("Rea
       const scrollTop = window.scrollY;
       const scrollableHeight = documentHeight - windowHeight;
       const progress =
-        scrollableHeight <= 0
-          ? 1
-          : Math.min(Math.max(scrollTop / scrollableHeight, 0), 1);
+        scrollableHeight <= 0 ? 1 : Math.min(Math.max(scrollTop / scrollableHeight, 0), 1);
       const bar = document.getElementById(config?.dataset.barId || "myBar");
       if (bar) bar.style.width = `${progress * 100}%`;
 

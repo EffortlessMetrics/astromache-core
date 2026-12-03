@@ -8,7 +8,11 @@ const { id, title } = sectionProps(Astro.props);
 <section class="content-section" id={id} aria-labelledby={id + "-title"}>
   <div class="content-section-heading">
     <h2 id={id + "-title"}>{title}</h2>
-    {Astro.slots.has("actions") && <div class="content-section-actions"><slot name="actions" /></div>}
+    {Astro.slots.has("actions") && (
+      <div class="content-section-actions">
+        <slot name="actions" />
+      </div>
+    )}
   </div>
   <slot />
 </section>

@@ -1,11 +1,22 @@
 ---
-export interface Props {toggleId?:string;storageKey?:string;bodyClass?:string;}
-const {toggleId="focus-mode-toggle",storageKey="focus-mode",bodyClass="focus-mode"}=Astro.props;
+export interface Props {
+  toggleId?: string;
+  storageKey?: string;
+  bodyClass?: string;
+}
+const {
+  toggleId = "focus-mode-toggle",
+  storageKey = "focus-mode",
+  bodyClass = "focus-mode",
+} = Astro.props;
 ---
 
 <button
   id={toggleId}
-  type="button" data-focus-toggle data-storage-key={storageKey} data-focus-class={bodyClass}
+  type="button"
+  data-focus-toggle
+  data-storage-key={storageKey}
+  data-focus-class={bodyClass}
   class="focus-mode-toggle"
   aria-label="Toggle focus mode"
   title="Toggle focus mode"
@@ -85,22 +96,26 @@ const {toggleId="focus-mode-toggle",storageKey="focus-mode",bodyClass="focus-mod
   function initFocusMode() {
     const toggle = document.querySelector<HTMLButtonElement>("[data-focus-toggle]");
     const body = document.body;
-    const storageKey=toggle?.dataset.storageKey||"focus-mode";
-    const bodyClass=toggle?.dataset.focusClass||"focus-mode";
+    const storageKey = toggle?.dataset.storageKey || "focus-mode";
+    const bodyClass = toggle?.dataset.focusClass || "focus-mode";
 
     // Check saved preference
     let savedMode: string | null = null;
-    try { savedMode = localStorage.getItem(storageKey); } catch {}
+    try {
+      savedMode = localStorage.getItem(storageKey);
+    } catch {}
     if (savedMode === "true") {
       body.classList.add(bodyClass);
     }
-    toggle?.setAttribute("aria-pressed",String(body.classList.contains(bodyClass)));
+    toggle?.setAttribute("aria-pressed", String(body.classList.contains(bodyClass)));
 
     // Toggle on click
     toggle?.addEventListener("click", () => {
       const isActive = body.classList.toggle(bodyClass);
-      try { localStorage.setItem(storageKey, isActive.toString()); } catch {}
-      toggle?.setAttribute("aria-pressed",String(isActive));
+      try {
+        localStorage.setItem(storageKey, isActive.toString());
+      } catch {}
+      toggle?.setAttribute("aria-pressed", String(isActive));
 
       // Announce to screen readers
       const message = isActive ? "Focus mode enabled" : "Focus mode disabled";

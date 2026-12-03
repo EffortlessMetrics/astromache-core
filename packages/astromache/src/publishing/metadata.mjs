@@ -24,31 +24,46 @@ function text(value, label) {
   return value;
 }
 
+export function canonicalURL(value, label = "Canonical") {
+  const url = httpURL(value, label);
+  if (/[?#]/.test(url.href)) throw new TypeError(`${label} cannot have a query or fragment`);
+  return url;
+}
+
 export function markdownURL(canonical) {
-  const url = httpURL(canonical, "Canonical");
-  if (url.search || url.hash || url.href.includes("#"))
-    throw new TypeError("Canonical cannot have a query or fragment");
-  // A disjoint static namespace avoids article/asset and root/index collisions.
+  const url = canonicalURL(canonical);
   url.pathname =
     "/_markdown" + (url.pathname === "/" ? "/index" : url.pathname.replace(/\/$/, "")) + ".md";
   return url;
 }
 
 function iso(value, label) {
-  const date = value instanceof Date ? value : new Date(value);
-  if ((typeof value !== "string" && !(value instanceof Date)) || !Number.isFinite(date.getTime())) {
-    throw new TypeError(`${label} must be a valid Date or date string`);
+  if (value instanceof Date && Number.isFinite(value.getTime())) return value.toISOString();
+  if (typeof value === "string") {
+    const match =
+      /^(\d{4}-\d{2}-\d{2})(?:t(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(z|[+-]\d{2}:?\d{2})?)?$/i.exec(
+        value,
+      );
+    if (match) {
+      const [, day, time = "00:00", zone = "Z"] = match;
+      const midnight = new Date(day);
+      const date = new Date(`${day}T${time}${zone}`);
+      if (
+        Number.isFinite(midnight.getTime()) &&
+        midnight.toISOString().startsWith(day) &&
+        Number.isFinite(date.getTime())
+      )
+        return date.toISOString();
+    }
   }
-  return date.toISOString();
+  throw new TypeError(`${label} must be a valid Date, ISO date or ISO timestamp`);
 }
 
 export function publicationHead(input) {
   if (!input || typeof input !== "object") throw new TypeError("Publication metadata is required");
   const title = text(input.title, "Title");
   const description = text(input.description, "Description");
-  const canonical = httpURL(input.canonical, "Canonical");
-  if (canonical.search || canonical.hash || canonical.href.includes("#"))
-    throw new TypeError("Canonical cannot have a query or fragment");
+  const canonical = canonicalURL(input.canonical);
   const type = input.type ?? "website";
   if (!["website", "article"].includes(type))
     throw new TypeError("Publication type must be website or article");
@@ -73,7 +88,7 @@ export function publicationHead(input) {
     input.published === undefined ? undefined : iso(input.published, "Publication date");
   const modified =
     input.modified === undefined ? undefined : iso(input.modified, "Modification date");
-  if (modified && published && modified < published)
+  if (modified && published && Date.parse(modified) < Date.parse(published))
     throw new TypeError("Modification date precedes publication date");
   const author =
     input.author === undefined

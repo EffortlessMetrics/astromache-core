@@ -7,7 +7,9 @@ const title = directoryTitle(Astro.props.title);
 
 <div class="directory-home">
   <h1 class="directory-title">{title}</h1>
-  <div class="directory-groups"><slot /></div>
+  <div class="directory-groups">
+    <slot />
+  </div>
 </div>
 
 <style>

@@ -43,6 +43,32 @@ test("search preserves words split by inline markup and separates blocks", () =>
   );
 });
 
+test("link names preserve visible copy and informative image alternatives", () => {
+  const page = document(
+    '<p><a href="/text/" aria-label="Other">Visible <em>title</em></a></p>' +
+      '<p><a href="/image/" aria-label="Other"><img src="/figure.png" alt="Figure"/></a></p>' +
+      '<p><a href="/icon/" aria-label="Icon label"><span aria-hidden="true">Hidden</span></a></p>',
+  );
+  const { markdown } = renderedPublication(page);
+  assert.match(markdown, /\[Visible \*title\*\]\(https:\/\/example\.test\/text\/\)/);
+  assert.match(markdown, /\[!\[Figure\]/);
+  assert.match(markdown, /\[Icon label\]\(https:\/\/example\.test\/icon\/\)/);
+  assert.doesNotMatch(markdown, /Other|Hidden/);
+  assert.equal(publicationText(page), "Visible title Figure Icon label");
+});
+
+test("an empty href names and links to the current document, while an absent href is a placeholder", () => {
+  const page = document(
+    '<p><a aria-label="This article" href=""><span aria-hidden="true">Icon</span></a></p>' +
+      '<p><a aria-label="Inactive"><span aria-hidden="true">Icon</span></a></p>',
+  );
+  const { markdown, links } = renderedPublication(page);
+  assert.ok(markdown.includes("[This article](https://example.test/article/)"));
+  assert.doesNotMatch(markdown, /Inactive|Icon/);
+  assert.deepEqual(links, ["https://example.test/article/"]);
+  assert.equal(publicationText(page), "This article");
+});
+
 test("main-body publication exports the page without duplicating its heading", () => {
   const page = document("<p>Home contents</p>");
   page.bodyMode = "main";

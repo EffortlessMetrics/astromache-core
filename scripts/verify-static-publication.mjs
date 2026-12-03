@@ -1,3 +1,4 @@
+import { packWorkspace } from "./pack-workspace.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, writeFile, readdir, rm, realpath } from "node:fs/promises";
@@ -21,10 +22,7 @@ const put = async (path, text) => {
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 try {
   await mkdir(join(root, "archives"));
-  run(
-    ["pack", "--pack-destination", join(root, "archives")],
-    join(repository, "packages/astromache"),
-  );
+  packWorkspace(repository, join(root, "archives"));
   const archive = (await readdir(join(root, "archives"))).find((name) => name.endsWith(".tgz"));
   assert.ok(archive);
   const tarball = join(root, "archives", archive);
@@ -37,7 +35,7 @@ try {
         dependencies: {
           astro: "7.3.5",
           astromache: `file:${tarball}`,
-          "@effortlessmetrics/astro-offline": `file:${join(repository, "vendor/effortlessmetrics-astro-offline-0.1.5.tgz")}`,
+          "@effortlessmetrics/astro-offline": `file:${join(repository, "vendor/effortlessmetrics-astro-offline-0.1.6.tgz")}`,
         },
         packageManager: "pnpm@10.28.0",
       },
@@ -56,7 +54,7 @@ try {
     assert.ok(pkg.exports[name]);
   await put(
     "astro.config.mjs",
-    `import {defineConfig} from 'astro/config';\nimport publication from 'astromache/static-publication';\nimport offline from 'astromache/static-offline';\nexport default defineConfig({site:'https://publication.example',output:'static',trailingSlash:'always',redirects:{'/old/':'/notes/public/'},integrations:[publication({origin:'https://publication.example',markdown:process.env.NO_MARKDOWN!=='1',sitemap:'sitemap.xml'}),offline({cachePrefix:'publishing-fixture-',workerFile:'sw.js',globPatterns:['**/*.{html,js,css,md,json}'],maxResources:100,maxBytes:5000000,maxFileBytes:2000000,maxHtmlBytes:256000,worker:{navigationFallback:'/offline/'}})]});\n`,
+    `import {defineConfig} from 'astro/config';\nimport publication from 'astromache/static-publication';\nimport offline from 'astromache/static-offline';\nexport default defineConfig({site:'https://publication.example',output:'static',trailingSlash:'always',redirects:{'/old/':'/notes/public/'},integrations:[publication({origin:'https://publication.example',markdown:process.env.NO_MARKDOWN!=='1',sitemap:'sitemap.xml',searchIndex:'search-index.json',renderedSearch:true,discovery:{expectedRoutes:['/notes/public/'],excludePaths:['/','/offline/','/custom/']}}),offline({cachePrefix:'publishing-fixture-',workerFile:'sw.js',globPatterns:['**/*.{html,js,css,md,json}'],maxResources:100,maxBytes:5000000,maxFileBytes:2000000,maxHtmlBytes:256000,worker:{navigationFallback:'/offline/'}})]});\n`,
   );
   await put(
     "src/content.config.ts",
@@ -78,18 +76,51 @@ try {
     "src/pages/notes/[...slug].astro",
     `---\nimport {getCollection,render} from 'astro:content';import Document from 'astromache/document';import Head from 'astromache/publication-head';\nexport async function getStaticPaths(){return (await getCollection('notes')).filter(n=>!n.data.draft&&n.data.published.getTime()<=Date.now()).map(note=>({params:{slug:note.id},props:{note}}));}\nconst {note}=Astro.props;const {Content}=await render(note);const canonical=new URL('/notes/'+note.id+'/',Astro.site);\n---\n<Document title={note.data.title} description="Fixture description" canonical={canonical} language="en"><Head slot="head" title={note.data.title} description="Fixture description" canonical={canonical} type="article" published={note.data.published} author={{name:'Fixture Editor'}} markdown={process.env.NO_MARKDOWN!=='1'}/><h1>{note.data.title}</h1><p data-publication-source>Fixture attribution.</p><article data-article-body><Content/></article></Document>`,
   );
-  for (const name of ["index", "offline"])
-    await put(
-      `src/pages/${name}.astro`,
-      `---\nimport Document from 'astromache/document';const canonical=new URL('${name === "index" ? "/" : "/offline/"}',Astro.site);\n---\n<Document title="Fixture" description="Fixture description" canonical={canonical} language="en"><h1>Fixture</h1><a href="/notes/public/">Public article</a></Document>`,
-    );
+  await put(
+    "src/pages/index.astro",
+    `---
+import Document from 'astromache/document';
+import Head from 'astromache/publication-head';
+import LinkGroup from 'astromache/link-group';
+const metadata = { title: 'Fixture', description: 'Fixture directory', canonical: new URL('/', Astro.site) };
+---
+<Document {...metadata} language="en">
+  <Head slot="head" {...metadata} body="main" markdown={process.env.NO_MARKDOWN !== '1'}/>
+  <nav slot="header">Outside selected body</nav>
+  <h1>Fixture</h1>
+  <LinkGroup id="links" title="Links" iconOnly links={[
+    {label:'Public article',href:'/notes/public/',iconSrc:'/icon.svg'},
+    {label:'External profile',href:'https://profiles.example/person/',iconSrc:'/icon.svg'}
+  ]}/>
+</Document>`,
+  );
+  await put(
+    "public/icon.svg",
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><circle r="1"/></svg>',
+  );
+  await put(
+    "public/search-index.json",
+    JSON.stringify([{ url: "/", text: "Original search row" }]),
+  );
+  await put(
+    "src/pages/offline.astro",
+    `---
+import Document from 'astromache/document';
+const canonical = new URL('/offline/', Astro.site);
+---
+<Document title="Fixture" description="Fixture description" canonical={canonical} language="en"><h1>Fixture</h1><a href="/notes/public/">Public article</a></Document>`,
+  );
   await put(
     "src/pages/custom.astro",
     `---\nconst markdown=process.env.NO_MARKDOWN!=='1';const noindex=process.env.NOINDEX_CUSTOM==='1';const media=process.env.MISSING_MEDIA==='1'?'/missing.mp4':'/recording.mp4';const fragment=process.env.MISSING_FRAGMENT==='1'?'missing':'player';\n---\n<!doctype html><html lang="en"><head><title>Custom</title><meta name="DESCRIPTION" content="Custom rendered metadata"><meta property="og:type" content="website"><meta property="og:title" content="Custom"><meta property="og:description" content="Custom rendered metadata"><meta property="og:url" content="https://publication.example/custom/"><link rel="CANONICAL" href="https://publication.example/custom/">{markdown&&<link rel="ALTERNATE" type="TEXT/MARKDOWN" href="https://publication.example/_markdown/custom.md"/>}{noindex&&<meta name="ROBOTS" content="NOINDEX"/>}</head><body><h1>Custom</h1><article data-article-body><p>Case-preserved custom text.</p><aside style="display:none;color:red">HIDDEN INLINE SENTINEL</aside><video src={media} title="Fixture recording"></video><audio title="Nested recording"><source src={media}/></audio><iframe src={'/embed.html#'+fragment} title="Standalone player"></iframe></article></body></html>`,
   );
   await put(
     "public/sitemap.xml",
-    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://publication.example/notes/public/</loc></url></urlset>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://publication.example/notes/public/</loc><lastmod>2020-01-01</lastmod></url></urlset>',
+  );
+  await put(
+    "public/robots.txt",
+    "User-agent: *\nAllow: /\nSitemap: https://publication.example/sitemap.xml\n",
   );
   await put("public/recording.mp4", "Fixture media bytes");
   await put(
@@ -114,7 +145,20 @@ try {
   const report = JSON.parse(
     await readFile(join(root, "dist/_meta/astromache-publication.json"), "utf8"),
   );
-  assert.equal(report.documents.length, 2);
+  assert.equal(report.documents.length, 3);
+  const homeMarkdown = await readFile(join(root, "dist/_markdown/index.md"), "utf8");
+  assert.ok(homeMarkdown.includes("[Public article](https://publication.example/notes/public/)"));
+  assert.ok(homeMarkdown.includes("[External profile](https://profiles.example/person/)"));
+  const searchRows = async () =>
+    JSON.parse(await readFile(join(root, "dist/search-index.json"), "utf8"));
+  const expectedSearch = [{ url: "/", text: "Fixture Links Public article External profile" }];
+  assert.deepEqual(await searchRows(), expectedSearch);
+  assert.equal(report.discovery.schemaVersion, 1);
+  assert.deepEqual(
+    report.discovery.pages.map(({ url, lastmod }) => ({ url, lastmod })),
+    [{ url: "https://publication.example/notes/public/", lastmod: "2020-01-01T00:00:00.000Z" }],
+  );
+  assert.match(report.discovery.pages[0].contentSha256, /^[0-9a-f]{64}$/);
   const customMarkdown = await readFile(join(root, "dist/_markdown/custom.md"), "utf8");
   assert.match(customMarkdown, /Case-preserved custom text/);
   assert.match(
@@ -167,6 +211,8 @@ try {
   run(["exec", "astro", "build"], root, { NO_MARKDOWN: "1" });
   const disabled = await readFile(join(root, "dist/notes/public/index.html"), "utf8");
   assert.doesNotMatch(disabled, /text\/markdown/);
+  assert.deepEqual(await searchRows(), expectedSearch);
+  await assert.rejects(readFile(join(root, "dist/_markdown/index.md")), { code: "ENOENT" });
   await assert.rejects(readFile(join(root, "dist/_markdown/notes/public.md")), { code: "ENOENT" });
   const evidence = {
     package: pkg.version,
@@ -175,9 +221,12 @@ try {
     checks: [
       "installed archive",
       "real Astro content rendering",
+      "installed discovery audit reconciles an independent route inventory and authored dates",
       "draft and future exclusion",
       "real GFM conversion",
       "metadata component compilation",
+      "main-body rendered search with Markdown enabled and disabled",
+      "directory icon-only link labels and destinations in Markdown and labels in search",
       "custom HTML keyword casing and noindex refusal",
       "embedded-media target checks and hidden inline exclusion",
       "non-publication HTML fragment targets and missing-fragment refusal",
@@ -186,9 +235,9 @@ try {
       "disabled clean rebuild",
     ],
   };
-  await mkdir(join(repository, "publishing-evidence"), { recursive: true });
+  await mkdir(join(repository, ".qualification/publishing-evidence"), { recursive: true });
   await writeFile(
-    join(repository, "publishing-evidence/packed-consumer.json"),
+    join(repository, ".qualification/publishing-evidence/packed-consumer.json"),
     JSON.stringify(evidence, null, 2),
   );
   console.log("Packed static-publication qualification", JSON.stringify(evidence));

@@ -1,3 +1,4 @@
+import { packWorkspace } from "./pack-workspace.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -33,7 +34,7 @@ if (process.argv[2]) {
   assert.equal(process.argv.length, 3, "Supply at most one archive path");
   archive = await realpath(resolve(process.argv[2]));
 } else {
-  run(["pack", "--pack-destination", root], join(producer, "packages/astromache"));
+  packWorkspace(producer, root);
   archive = join(root, `astromache-${sourceManifest.version}.tgz`);
 }
 const consumer = join(root, "consumer");

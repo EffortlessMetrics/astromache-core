@@ -7,9 +7,9 @@ offline/search implementations with their existing owners.
 
 - Reuse the working session, installed dependencies, build caches and scoped
   browser installation when compatible with the candidate. Check [.nvmrc](.nvmrc)
-  and [package.json](package.json) before using them; use the pinned local pnpm
-  executable when the ambient version differs. Install frozen dependencies when
-  setup or changed inputs require it.
+  and [package.json](package.json). Use Bun 1.4.3 for root workspace tasks and
+  install the committed Bun lock with `bun install --frozen-lockfile`. Exported
+  starter and recipe fixtures retain their own package-manager contracts.
 - Select local checks from `package.json` for the changed behavior and remaining
   uncertainty. Preserve full qualification obligations, required checks,
   approvals and current holds. The checked-in

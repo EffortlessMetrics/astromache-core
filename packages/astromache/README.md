@@ -1,8 +1,10 @@
-# astromache 0.4.0-og.3 — unpublished candidate
+# astromache 0.4.0-site.5 — unpublished candidate
+
+This candidate is distributed as Astro and TypeScript source in a Bun-produced archive. Existing consumers can install it with their own package manager.
 
 Reusable publication components and static publishing for Astro. Source: https://github.com/EffortlessMetrics/astromache-core. The small editable starter is https://github.com/EffortlessMetrics/astromache; real sites consume the libraries independently.
 
-This version includes the publication foundation, the optional canonical offline preset, and `astromache/publication-head`, `astromache/static-publication` and `astromache/markdown-negotiation`. The [static publishing guide](STATIC-PUBLICATION.md) covers rendered-content Markdown, social metadata, output reconciliation and the optional host adapter. Static HTML remains independent of request-time compute, and the integration never rewrites emitted HTML.
+This version includes the publication foundation, the optional canonical offline preset, and `astromache/publication-head`, `astromache/static-publication` and `astromache/markdown-negotiation`. The [static publishing guide](STATIC-PUBLICATION.md) covers rendered-content Markdown, social metadata, output reconciliation and the optional host adapter. Opt-in discovery qualification and explicit notification primitives are documented in that guide. Static HTML remains independent of request-time compute, and the integration never rewrites emitted HTML.
 
 The 0.4 candidate adds `astromache/profile`, a personal landing-page composition
 using the existing publication style. It preserves the publication homepage and existing exports; section order and search integration are opt-in.
@@ -56,7 +58,13 @@ Public templates may opt into `astromache/fonts.css` for unmodified IBM Plex San
 ---
 import Document from "astromache/document";
 ---
-<Document title="Example" description="Consumer-owned publication" canonical={new URL("https://example.com/")} language="en">
+
+<Document
+  title="Example"
+  description="Consumer-owned publication"
+  canonical={new URL("https://example.com/")}
+  language="en"
+>
   <link slot="head" rel="stylesheet" href="/publication.css" />
   <nav slot="header">Consumer navigation</nav>
   <h1>Consumer content</h1>
@@ -100,11 +108,22 @@ import Publication from "astromache/publication";
 import Profile from "astromache/profile";
 import "astromache/publication.css";
 ---
-<Publication title="Example author" description="About, talks and profile links" canonical={new URL("https://example.com/")} language="en">
-  <Profile title="Example author" links={[{label: "Profile", href: "https://profiles.example/person/", rel: "me"}]}>
+
+<Publication
+  title="Example author"
+  description="About, talks and profile links"
+  canonical={new URL("https://example.com/")}
+  language="en"
+>
+  <Profile
+    title="Example author"
+    links={[{ label: "Profile", href: "https://profiles.example/person/", rel: "me" }]}
+  >
     <img slot="portrait" src="/portrait.jpg" alt="Example author" width="192" height="192" />
     <p>Consumer-authored biography.</p>
-    <Fragment slot="speaking"><a href="/speaking/">Talks and recordings</a></Fragment>
+    <Fragment slot="speaking">
+      <a href="/speaking/">Talks and recordings</a>
+    </Fragment>
   </Profile>
 </Publication>
 ```
@@ -134,7 +153,7 @@ Do not import private paths. Preserve the prior archive and lockfile for consume
 
 ## Canonical static offline preset
 
-The optional export astromache/static-offline returns an Astro build integration. Supply offline library options (cache prefix, resource and byte budgets, worker navigation/query/exclusion policy), plus optional excludedPages listing canonical directory URLs redirected by your host. It generates canonical directory precache URLs, preserves root 404.html and emits the same bytes at /404/, excludes raw HTML redirect URLs, and writes offline-receipt.json by default. Set receiptFile to use a custom receipt filename; the specialist generator excludes that receipt and the configured worker from subsequent corpus scans. Receipt names must be root .json filenames of at most 255 ASCII bytes, starting with a letter or digit and containing only letters, digits, dots, underscores or hyphens. Paths, glob characters and Windows device names fail during configuration. Public asset filename collisions also fail during configuration, including case aliases and custom public directories. Before writing a worker or copying 404 output, the preset refuses any existing receipt destination unless it is a regular, unlinked receipt whose schema, revision and ordered URLs match its regular, unlinked generated worker. This preserves unrelated output on collision while allowing legitimate retained receipts to rebuild after content or policy changes. Existing worker destinations must be regular and unlinked even when the receipt is new. Changing workerFile or receiptFile on retained output requires removing the prior generated files or using a clean output directory. Preflight scans all root JavaScript workers for the backend signature independently of receipt filenames, including orphaned workers; another generated worker or a matching extra receipt is rejected before any preset writes. A copy of a genuine matching receipt is ambiguous and requires cleanup. Unrelated JSON and JavaScript assets remain eligible for caching; nested subsite workers are outside this root artifact check. This keeps generated receipts separate from workers and HTML pages and gives portable literal-file exclusions on retained-output rebuilds. The specialist package still owns integrity, caching and lifecycle. This export requires the optional peer @effortlessmetrics/astro-offline >=0.1.4 <0.2.0. Existing exports/imports remain unchanged.
+The optional export astromache/static-offline returns an Astro build integration. Supply offline library options (cache prefix, resource and byte budgets, worker navigation/query/exclusion policy), plus optional excludedPages listing canonical directory URLs redirected by your host. It generates canonical directory precache URLs, preserves root 404.html and emits the same bytes at /404/, excludes raw HTML redirect URLs, and writes offline-receipt.json by default. Set receiptFile to use a custom receipt filename; the preset excludes that receipt and the configured worker from subsequent corpus scans. Receipt names must be root .json filenames of at most 255 ASCII bytes, starting with a letter or digit and containing only letters, digits, dots, underscores or hyphens. Paths, glob characters and Windows device names fail during configuration. Public asset filename collisions also fail during configuration, including case aliases and custom public directories. Before writing a worker or copying 404 output, the preset refuses any existing receipt destination unless it is a regular, unlinked receipt whose schema, revision and ordered URLs match its regular, unlinked generated worker. This preserves unrelated output on collision while allowing legitimate retained receipts to rebuild after content or policy changes. The worker destination must be absent on the first build. An existing worker requires a matching generated receipt. New receipts record the worker's SHA-256 and the digest of any 404 alias created by the preset. A retained build can refresh that alias when the root error page changes. A distinct authored page, a linked destination or an edited generated file causes the build to fail before replacement. A pre-existing identical 404 page is preserved without claiming ownership. If an older receipt lacks an alias digest, use a clean output directory when its existing alias differs from the source. Changing workerFile or receiptFile on retained output requires removing the prior generated files or using a clean output directory. Preflight scans all root JavaScript workers for the backend signature independently of receipt filenames, including orphaned workers; another generated worker or a matching extra receipt is rejected before any preset writes. A copy of a genuine matching receipt is ambiguous and requires cleanup. Unrelated JSON and JavaScript assets remain eligible for caching; nested subsite workers are outside this root artifact check. This keeps generated receipts separate from workers and HTML pages and gives portable literal-file exclusions on retained-output rebuilds. The specialist package still owns integrity, caching and lifecycle. This export requires the optional peer @effortlessmetrics/astro-offline >=0.1.4 <0.2.0. Use the qualified 0.1.6 archive for names that need URL encoding. For example, the literal output directory `notes/café&tea%3F%23` is cached at `/notes/caf%C3%A9%26tea%253F%2523/`. Existing exports/imports remain unchanged.
 
 This preset requires Astro base: "/" and build.format: "directory" (the defaults). Non-root bases and other output formats fail during Astro configuration, before pages or a worker are emitted. The pinned offline backend resolves corpus URLs from the host root, and the preset discovers index.html directory pages; it does not promise subpath or file-output support. Keep existing site routing and hosting decisions deliberately when adopting this optional preset.
 

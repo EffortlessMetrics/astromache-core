@@ -1,3 +1,29 @@
+## 0.4.0-site.5 — unpublished candidate
+
+- Produce the source archive with Bun 1.4.3 and qualify it with the Vite+ 1.3.0 toolchain. The package retains the public exports, Astro peer contract and licenses from `0.4.0-site.4`.
+- Format the shipped Astro source with Oxfmt's Prettier-backed Astro formatter. Qualify the new archive under its own version.
+
+## 0.4.0-site.4 — unpublished candidate
+
+- Combine publication discovery and notifications with article sharing cards, directory and profile composition.
+- Preserve authored offline workers and error pages. Support canonical encoded note routes with the 0.1.6 offline peer.
+- Keep hidden and nonindexable content out of generated representations, verify sitemap membership and serve Markdown only for a recorded alternate of a successful page.
+- Use deterministic publication timestamps, reject empty query/fragment delimiters on canonicals, and try geometrically feasible sharing-card line breaks.
+- Release unused hosted responses, recognize standalone retirement directives, and qualify package deliveries from a clean hosted checkout.
+
+## 0.4.0-site.3 — unpublished candidate
+
+- Add versioned media-aware discovery fingerprints, normalize styling-only inline wrappers, and verify stable same-origin media bytes.
+- Support independently emitted route inventories and a dedicated deterministic discovery manifest.
+- Add a pure durable notification ledger contract for partial acknowledgement, retries, interruption and rollback.
+
+## 0.4.0-site.2 — unpublished candidate
+
+- Add opt-in discovery qualification against an independent expected-route inventory and rendered canonicals.
+- Reconcile sitemap membership and authored dates, retain deterministic content fingerprints, and support read-only hosted checks.
+- Provide explicit IndexNow delta submission with bounded response evidence. Production scheduling and durable state remain consumer release operations.
+- Retain previous version identities, public export mappings and default build behavior.
+
 ## 0.4.0-og.3 — unpublished candidate
 
 - Add static article sharing cards with balanced titles, caller-owned fonts, artwork and rasterization.

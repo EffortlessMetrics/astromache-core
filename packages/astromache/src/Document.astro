@@ -18,7 +18,9 @@ const metadata = publicationMetadata(Astro.props);
   <body>
     <a href="#main">Skip to content</a>
     <slot name="header" />
-    <main id="main" tabindex="-1"><slot /></main>
+    <main id="main" tabindex="-1">
+      <slot />
+    </main>
     <slot name="footer" />
     <slot name="body-end" />
   </body>

@@ -16,7 +16,7 @@ defines the inventory checked by the installed-consumer qualification.
 
 ## Immutable release archive
 
-1. Reconcile current ownership, applicable reviews and holds. Run `pnpm qualify`, `pnpm verify:packed` and the normal qualification workflow's browser, offline, installed static-publication and full-consumer checks on the final source. Preserve required checks and platform coverage.
+1. Reconcile current ownership, applicable reviews and holds. Run `bun run qualify`, `bun run verify:packed` and the normal qualification workflow's browser, offline, installed static-publication and full-consumer checks on the final source. Preserve required checks and platform coverage.
 2. Inspect the exact packed-file allowlist, both license texts, font provenance and the shipped README/API agreement. Freeze the reviewed archive. Record source commit/tree, filename, size, SHA-256, npm integrity and dry-run inventory in the release receipt. Do not repack after acceptance or publish different bytes under that version.
 3. Run `npm publish <absolute-reviewed-tarball> --dry-run --access public --ignore-scripts --tag latest`. This checks inventory locally; it neither publishes nor proves authentication.
 4. Registry publication requires explicit user authorization. Once authorized and qualified, verify the existing npm account/package access and that the version remains unpublished. Run `npm publish <absolute-reviewed-tarball> --access public --ignore-scripts --tag latest`. Preserve account security and complete any required user authentication separately. No automatic publication workflow exists.

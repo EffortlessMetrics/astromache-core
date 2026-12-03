@@ -4,7 +4,7 @@ Reusable public machinery for the [astromache starter](https://github.com/Effort
 
 The branded repository is the small editable starter. This core retains package source, public regression consumers and historical producer fixtures. Offline and static-search remain independent specialist packages. Private sites consume packages as siblings; no private site source or Git history is imported here.
 
-Use Node 24.19.x. Run `pnpm install --frozen-lockfile`, `pnpm qualify` and `pnpm verify:packed`. The additive `astromache/static-offline` preset delegates integrity and lifecycle to the offline peer. Version 0.1.6 maps encoded public routes to their literal output directories. Existing exports remain compatible.
+Use Node 24.19.x and Bun 1.4.3. Run `bun install --frozen-lockfile`, `bun run qualify` and `bun run verify:packed`. The additive `astromache/static-offline` preset delegates integrity and lifecycle to the offline peer. Version 0.1.6 maps encoded public routes to their literal output directories. Existing exports remain compatible.
 
 The packed checks also install a minimal stock-Astro consumer, remove its modules and reinstall with the generated frozen lockfile. This consumer resolves the explicit public export inventory, imports the foundation source exports and verifies emitted search styles without the optional offline peer or producer compiler overrides. An explicit export inventory catches removed subpaths even when their files remain in the archive. Run `node scripts/verify-export-consumer.mjs` for this focused check, or pass an exact archive path to check an existing delivery. The optional `static-offline` runtime is qualified separately by the offline checks; the publishing exports are exercised by the independently installed static-publication consumer.
 
@@ -24,14 +24,14 @@ Starter exporters set the generated application package to `UNLICENSED` and move
 
 For exact archive installation, compatibility checks and browser-worker rollback limits, see [upgrade an existing consumer](docs/consumer-upgrades.md).
 
-Run `pnpm verify:publication:current` to freshly pack the current package and qualify disposable full publication and search-offline consumers outside this checkout. The upgrade changes only the dependency pin, matching delivery metadata and lock entries; application files and frozen specialist archives must retain identical bytes. It verifies a clean frozen reinstall, installed archive/export identity, full browser flows and natural historical-to-current worker adoption, including rejected deliveries and a broken public export. JSON receipts identify the packed bytes and saved lockfiles. `node scripts/verify-publication-products.mjs` separately retains the historical 0.2.0 qualification; neither command publishes a package.
+Run `bun run verify:publication:current` to freshly pack the current package and qualify disposable full publication and search-offline consumers outside this checkout. The upgrade changes only the dependency pin, matching delivery metadata and lock entries; application files and frozen specialist archives must retain identical bytes. It verifies a clean frozen reinstall, installed archive/export identity, full browser flows and natural historical-to-current worker adoption, including rejected deliveries and a broken public export. JSON receipts identify the packed bytes and saved lockfiles. `node scripts/verify-publication-products.mjs` separately retains the historical 0.2.0 qualification; neither command publishes a package.
 
 ## Static publication output
 
 The new publishing capability and optional host adapter are described in
 [the static publishing guide](packages/astromache/STATIC-PUBLICATION.md).
-`pnpm verify:publication:static` runs real parser, filesystem, metadata and
-negotiation controls. `pnpm verify:publication:packed` independently installs
+`bun run verify:publication:static` runs real parser, filesystem, metadata and
+negotiation controls. `bun run verify:publication:packed` independently installs
 an archive and builds real Astro content with the offline integration.
 
 ## Personal landing pages

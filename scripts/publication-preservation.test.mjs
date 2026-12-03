@@ -106,26 +106,23 @@ test("current publication packing attributes clean and modified checkouts", asyn
   );
   const head = git("rev-parse", "HEAD");
 
-  // Hosted preservation controls run before dependency installation. This small
-  // packer supplies real tar bytes through the production helper's manager seam;
-  // it does not qualify pnpm's archive inclusion rules or install a consumer.
-  const manager = join(root, "pack-fixture.mjs");
-  await writeFile(
-    manager,
-    `import { execFileSync } from "node:child_process";
-import { cp, mkdir } from "node:fs/promises";
-import { join } from "node:path";
-const directory = process.argv[process.argv.indexOf("--pack-destination") + 1];
-const staging = join(directory, "fixture");
-await mkdir(staging);
-await cp(process.cwd(), join(staging, "package"), { recursive: true });
-execFileSync("tar", ["-czf", join(directory, "astromache-0.0.0.tgz"), "-C", staging, "package"]);
-`,
-  );
+  // Isolate attribution from package manager installation and pack inclusion rules.
+  const packFixture = async (producer, directory) => {
+    const staging = join(directory, "fixture");
+    await mkdir(staging);
+    await cp(join(producer, "packages/astromache"), join(staging, "package"), { recursive: true });
+    execFileSync("tar", [
+      "-czf",
+      join(directory, "astromache-0.0.0.tgz"),
+      "-C",
+      staging,
+      "package",
+    ]);
+  };
   const pack = async (name) => {
     const run = join(root, name);
     await mkdir(run);
-    return packCurrentPublication(source, run, manager);
+    return packCurrentPublication(source, run, packFixture);
   };
   const clean = await pack("clean");
   await t.test("clean checkout", () => {

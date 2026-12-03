@@ -1,3 +1,4 @@
+import { packWorkspace } from "./pack-workspace.mjs";
 import assert from "node:assert/strict";
 import {
   restoreFrozenDeprecationAnnotations,
@@ -34,14 +35,11 @@ async function snapshot(directory, excluded = new Set()) {
   return files;
 }
 
-export async function packCurrentPublication(producer, root, manager) {
+export async function packCurrentPublication(producer, root, pack = packWorkspace) {
   const directory = join(root, "current-package");
   await mkdir(directory);
   const manifest = await json(join(producer, "packages/astromache/package.json"));
-  execFileSync(process.execPath, [manager, "pack", "--pack-destination", directory], {
-    cwd: join(producer, "packages/astromache"),
-    stdio: "inherit",
-  });
+  await pack(producer, directory);
   const archives = (await readdir(directory)).filter((file) => file.endsWith(".tgz"));
   assert.equal(archives.length, 1);
   const archive = archives[0];

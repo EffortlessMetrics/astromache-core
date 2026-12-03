@@ -1,3 +1,4 @@
+import { packWorkspace } from "./pack-workspace.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, writeFile, readdir, rm, realpath } from "node:fs/promises";
@@ -21,10 +22,7 @@ const put = async (path, text) => {
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 try {
   await mkdir(join(root, "archives"));
-  run(
-    ["pack", "--pack-destination", join(root, "archives")],
-    join(repository, "packages/astromache"),
-  );
+  packWorkspace(repository, join(root, "archives"));
   const archive = (await readdir(join(root, "archives"))).find((name) => name.endsWith(".tgz"));
   assert.ok(archive);
   const tarball = join(root, "archives", archive);

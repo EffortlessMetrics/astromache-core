@@ -42,7 +42,7 @@ assert.ok(
   "Products must be copied outside producer",
 );
 const current = process.argv.includes("--current-packed");
-const candidate = current ? await packCurrentPublication(producer, root, manager) : undefined;
+const candidate = current ? await packCurrentPublication(producer, root) : undefined;
 if (current && process.argv.includes("--require-clean-source"))
   assert.equal(
     candidate.sourceState.gitStatusPorcelainV1,

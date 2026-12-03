@@ -1,0 +1,4 @@
+[install]
+auto = "disable"
+exact = true
+peer = true

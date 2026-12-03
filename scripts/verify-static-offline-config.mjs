@@ -1,3 +1,4 @@
+import { packWorkspace } from "./pack-workspace.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -35,10 +36,7 @@ const manifest = JSON.parse(
   await readFile(join(producer, "packages/astromache/package.json"), "utf8"),
 );
 const archive = `astromache-${manifest.version}.tgz`;
-execFileSync(process.execPath, [manager, "pack", "--pack-destination", root], {
-  cwd: join(producer, "packages/astromache"),
-  stdio: "inherit",
-});
+packWorkspace(producer, root);
 const consumer = join(root, "consumer");
 await mkdir(join(consumer, "vendor"), { recursive: true });
 await cp(join(root, archive), join(consumer, "vendor", archive));

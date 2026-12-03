@@ -175,8 +175,8 @@ and keep HTML outside the optional runtime path.
 
 ## Qualification
 
-`pnpm verify:publication:static` uses real parser libraries and negative fixtures.
-`pnpm verify:publication:packed` installs the archive outside the repository,
+`bun run verify:publication:static` uses real parser libraries and negative fixtures.
+`bun run verify:publication:packed` installs the archive outside the repository,
 compiles the actual Astro metadata component and content renderer, checks output
 fidelity/exclusions/HTML hashes/offline inventory, and rebuilds with Markdown off.
 Existing core qualification, packed-file allowlists and consumer-preservation

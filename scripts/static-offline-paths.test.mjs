@@ -1,3 +1,4 @@
+import { packWorkspace } from "./pack-workspace.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
@@ -13,14 +14,7 @@ const root = await mkdtemp(join(tmpdir(), "offline paths café-"));
 after(() => rm(root, { recursive: true, force: true }));
 const modules = join(root, "node_modules");
 await mkdir(modules);
-execFileSync(
-  process.execPath,
-  [join(producer, "node_modules/pnpm/bin/pnpm.cjs"), "pack", "--pack-destination", root],
-  {
-    cwd: join(producer, "packages/astromache"),
-    stdio: "pipe",
-  },
-);
+packWorkspace(producer, root);
 const archive = (await readdir(root)).find((file) => file.endsWith(".tgz"));
 execFileSync("tar", ["-xzf", join(root, archive), "-C", modules]);
 await symlink(join(modules, "package"), join(modules, "astromache"), "junction");

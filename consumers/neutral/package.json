@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "astro build"
+    "build": "astro build",
+    "check:astro": "astro check"
   },
   "dependencies": {
     "astro": "7.3.5",

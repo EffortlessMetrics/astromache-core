@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
+import { packWorkspace } from "./pack-workspace.mjs";
 import { verifyPackedPortfolioBrowser } from "./verify-packed-portfolio-browser.mjs";
 import { verifyNavigationPrefetchBrowser } from "./verify-navigation-prefetch.mjs";
 import { verifyProfileBrowser } from "./verify-profile-browser.mjs";
@@ -19,13 +20,9 @@ const root = await realpath(
     ),
   ),
 );
-const manager = resolve("node_modules/pnpm/bin/pnpm.cjs");
 await mkdir(root, { recursive: true });
 const run = await mkdtemp(join(root, "packed-"));
-execFileSync(process.execPath, [manager, "pack", "--pack-destination", run], {
-  cwd: "packages/astromache",
-  stdio: "inherit",
-});
+packWorkspace(resolve("."), run);
 const archive = (await readdir(run)).find((file) => file.endsWith(".tgz"));
 assert.ok(archive);
 const tarball = join(run, archive);
@@ -110,11 +107,14 @@ const workspacePackage = JSON.parse(await readFile("package.json", "utf8"));
 manifest.devDependencies = {
   "@astrojs/ts-content-mapper": workspacePackage.devDependencies["@astrojs/ts-content-mapper"],
   "@types/node": workspacePackage.devDependencies["@types/node"],
+  tsrs: workspacePackage.devDependencies.tsrs,
   "typescript-native": workspacePackage.devDependencies["typescript-native"],
 };
-manifest.pnpm = workspacePackage.pnpm;
+manifest.overrides = workspacePackage.overrides;
+manifest.patchedDependencies = workspacePackage.patchedDependencies;
+manifest.trustedDependencies = [];
 await writeFile(join(dir, "package.json"), JSON.stringify(manifest, null, 2));
-await writeFile(join(dir, "pnpm-workspace.yaml"), "packages:\n  - .\n");
+await cp("bunfig.toml", join(dir, "bunfig.toml"));
 const native = JSON.parse(await readFile("tsconfig.native.json", "utf8"));
 delete native.extends;
 native.compilerOptions = {
@@ -123,17 +123,14 @@ native.compilerOptions = {
 };
 native.include = ["src/**/*.astro", "src/**/*.ts"];
 await writeFile(join(dir, "tsconfig.native.json"), JSON.stringify(native, null, 2));
-execFileSync(
-  process.execPath,
-  [
-    manager,
-    "install",
-    "--ignore-scripts",
-    "--store-dir",
-    process.env.ASTROMACHE_QUALIFICATION_STORE ?? join(root, "store"),
-  ],
-  { cwd: dir, stdio: "inherit" },
-);
+execFileSync("bun", ["install", "--ignore-scripts"], { cwd: dir, stdio: "inherit" });
+const lock = await readFile(join(dir, "bun.lock"));
+await rm(join(dir, "node_modules"), { recursive: true });
+execFileSync("bun", ["install", "--frozen-lockfile", "--ignore-scripts"], {
+  cwd: dir,
+  stdio: "inherit",
+});
+assert.deepEqual(await readFile(join(dir, "bun.lock")), lock);
 const installed = await realpath(join(dir, "node_modules/astromache"));
 const installedRelative = relative(await realpath(dir), installed);
 assert.ok(
@@ -150,18 +147,11 @@ assert.ok(
     isAbsolute(checkoutRelative),
   "Packed consumer must be outside the repository",
 );
-execFileSync(
-  process.execPath,
-  [
-    join(dir, "node_modules/typescript-native/bin/tsc"),
-    "--noEmit",
-    "-p",
-    "tsconfig.native.json",
-    "--runExternalCode",
-  ],
-  { cwd: dir, stdio: "inherit" },
-);
-execFileSync(process.execPath, [manager, "build"], { cwd: dir, stdio: "inherit" });
+execFileSync(process.execPath, ["scripts/check-compiler.mjs", "native", dir], { stdio: "inherit" });
+execFileSync(process.execPath, ["scripts/verify-native-diagnostics.mjs", dir], {
+  stdio: "inherit",
+});
+execFileSync("bun", ["run", "build"], { cwd: dir, stdio: "inherit" });
 const html = await readFile(join(dir, "dist/index.html"));
 const workspace = await readFile("consumers/neutral/dist/index.html");
 assert.deepEqual(html, workspace, "Packed and workspace outputs must match");
@@ -217,7 +207,7 @@ const title = JSON.parse('null');
 );
 let malformedBuild;
 try {
-  execFileSync(process.execPath, [manager, "build"], { cwd: dir, encoding: "utf8", stdio: "pipe" });
+  execFileSync("bun", ["run", "build"], { cwd: dir, encoding: "utf8", stdio: "pipe" });
 } catch (error) {
   malformedBuild = error;
 }

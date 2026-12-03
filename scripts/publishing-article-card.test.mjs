@@ -130,6 +130,16 @@ test("an alternate word break fits the original size when balanced ink overlaps"
   ]);
 });
 
+test("a balanced layout at a smaller size keeps its existing break and geometry", () => {
+  const options = inkFixture();
+  options.layout.minTitleSize = 70;
+  const { fontSize, lines } = createArticleCardRenderer(options)("I g Á").receipt;
+  assert.equal(fontSize, 75);
+  assert.deepEqual(lines, [
+    { text: "I g Á", bounds: { left: 80, top: 483.75, right: 230, bottom: 570 } },
+  ]);
+});
+
 test("an alternate final descent can bring the first line inside the top margin", () => {
   const options = inkFixture();
   options.layout.top = 418;
@@ -151,8 +161,8 @@ test("an impossible long title exhausts width-fitting lines without enumerating 
   const render = createArticleCardRenderer(options);
   const words = 160;
   assert.throws(() => render(Array(words).fill("I").join(" ")), /cannot fit/);
-  // At this width at most five I words fit; one more measurement detects overflow.
-  assert.ok(measurements <= 1 + words * 6);
+  // Each pass measures at most five fitting I words and one overflow per boundary.
+  assert.ok(measurements <= 1 + 2 * words * 6);
 });
 
 test("missing glyphs and impossible titles fail explicitly", () => {

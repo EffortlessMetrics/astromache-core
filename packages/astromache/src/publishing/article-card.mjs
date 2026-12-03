@@ -52,25 +52,31 @@ function fitsAbove(line, baseline, top, below) {
   return baseline + line.y1 >= top && baseline + line.y2 <= below;
 }
 
-function fitsVertically(lines, step, top, bottom) {
-  const lastBaseline = bottom - lines.at(-1).y2;
-  let below = bottom;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const baseline = lastBaseline - (lines.length - 1 - i) * step;
-    if (!fitsAbove(lines[i], baseline, top, below)) return false;
-    below = baseline + lines[i].y1;
+function* candidateLines(font, words, start, size, maxWidth) {
+  let text = "";
+  for (let i = start; i < words.length; i++) {
+    text = text ? `${text} ${words[i]}` : words[i];
+    const line = measure(font, text, size);
+    if (line.width > maxWidth) break;
+    yield { line, end: i + 1 };
   }
-  return true;
 }
 
-function fitAlternate(candidates, descents, step, top, bottom) {
+function fitAlternate(font, words, size, maxWidth, step, top, bottom) {
+  const descents = new Set();
+  const candidates = words.map((_, start) => {
+    const lines = [...candidateLines(font, words, start, size, maxWidth)];
+    const last = lines.at(-1);
+    if (last?.end === words.length) descents.add(last.line.y2);
+    return lines;
+  });
   let best;
   // Fix the last ink descent so every suffix knows its actual baseline. For
   // the same first line and descent, a shorter suffix leaves more headroom.
   // At equal length only the lowest-cost suffix can improve the final layout.
   for (const descent of descents) {
     const lastBaseline = bottom - descent;
-    const states = new Array(candidates.length);
+    const states = [];
     for (let i = candidates.length - 1; i >= 0; i--) {
       const at = [];
       for (const { line, end } of candidates[i]) {
@@ -103,37 +109,41 @@ function fitAlternate(candidates, descents, step, top, bottom) {
   return best && unwrap(best);
 }
 
-function wrap(font, text, size, maxWidth, step, top, bottom) {
+function balancedWrap(font, text, words, size, maxWidth) {
   const whole = measure(font, text, size);
-  if (whole.width <= maxWidth && fitsVertically([whole], step, top, bottom)) return [whole];
-  const words = text.split(" ");
-  const best = new Array(words.length);
-  const candidates = new Array(words.length);
-  const descents = new Set();
+  if (whole.width <= maxWidth) return [whole];
+  const best = [];
   // Minimize line count first, then squared line widths. Keep the original
-  // balanced partition whenever its ink fits, including its tie-break order.
+  // tie-break order by visiting the shortest possible first line first.
   for (let i = words.length - 1; i >= 0; i--) {
-    const at = [];
-    let lineText = "";
-    for (let j = i; j < words.length; j++) {
-      lineText = lineText ? `${lineText} ${words[j]}` : words[j];
-      const line = measure(font, lineText, size);
-      if (line.width > maxWidth) break;
-      const end = j + 1;
+    for (const { line, end } of candidateLines(font, words, i, size, maxWidth)) {
       const next = best[end];
       if (end < words.length && !next) continue;
-      at.push({ line, end });
-      if (end === words.length) descents.add(line.y2);
       const count = 1 + (next?.count ?? 0);
       const cost = line.width ** 2 + (next?.cost ?? 0);
       if (improves(count, cost, best[i])) best[i] = { line, next, count, cost };
     }
-    candidates[i] = at;
   }
-  if (!best[0]) return;
-  const balanced = unwrap(best[0]);
-  if (fitsVertically(balanced, step, top, bottom)) return balanced;
-  return fitAlternate(candidates, descents, step, top, bottom);
+  return best[0] && unwrap(best[0]);
+}
+
+function* titlePartitions(font, text, maxWidth, layout, titleBottom) {
+  const words = text.split(" ");
+  const alternateSizes = [];
+  for (let fontSize = layout.maxTitleSize; fontSize >= layout.minTitleSize; fontSize--) {
+    const lines = balancedWrap(font, text, words, fontSize, maxWidth);
+    if (lines) {
+      yield { fontSize, lines };
+      alternateSizes.push(fontSize);
+    }
+  }
+  // Preserve every accepted balanced layout, including ones that shrink.
+  // Only sizes with at least one width-fitting partition need another pass.
+  for (const fontSize of alternateSizes) {
+    const step = fontSize * layout.lineHeight;
+    const lines = fitAlternate(font, words, fontSize, maxWidth, step, layout.top, titleBottom);
+    if (lines) yield { fontSize, lines };
+  }
 }
 
 function placement(line, x, baseline) {
@@ -216,6 +226,7 @@ export function createArticleCardRenderer({ brand, layout, titleFont, domainFont
   ) {
     throw new Error("Sharing-card domain overlaps the logo or safe area");
   }
+  const titleLayout = { minTitleSize, maxTitleSize, lineHeight, top };
   const logoUri = `data:${mime};base64,${logo.toString("base64")}`;
   const svgPath = ({ path, x, baseline }, fill) =>
     `<path fill="${fill}" transform="translate(${x} ${baseline})" d="${path}"/>`;
@@ -223,10 +234,14 @@ export function createArticleCardRenderer({ brand, layout, titleFont, domainFont
   return function renderArticleCard(rawTitle) {
     const title = normalize(rawTitle);
     assertGlyphs(titleFont, title);
-    for (let fontSize = maxTitleSize; fontSize >= minTitleSize; fontSize--) {
+    for (const { fontSize, lines } of titlePartitions(
+      titleFont,
+      title,
+      maxWidth,
+      titleLayout,
+      titleBottom,
+    )) {
       const step = fontSize * lineHeight;
-      const lines = wrap(titleFont, title, fontSize, maxWidth, step, top, titleBottom);
-      if (!lines) continue;
       const lastBaseline = titleBottom - lines[lines.length - 1].y2;
       const placed = lines.map((line, index) =>
         placement(line, left, lastBaseline - (lines.length - 1 - index) * step),

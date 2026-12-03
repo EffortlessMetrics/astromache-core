@@ -4,7 +4,7 @@ import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { preview } from "astro";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import staticOffline from "../packages/astromache/src/static-offline.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -283,12 +283,21 @@ try {
           (url) => navigator.serviceWorker.register(url).then(() => true),
           "/" + workerFile,
         );
-        await article.waitForFunction(
-          async () =>
-            (await navigator.serviceWorker.getRegistration())?.active?.state === "activated",
-        );
+        await expect
+          .poll(
+            () =>
+              article.evaluate(
+                async () => (await navigator.serviceWorker.getRegistration())?.active?.state,
+              ),
+            { timeout: 30_000 },
+          )
+          .toBe("activated");
         await article.reload();
-        await article.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+        await article.waitForFunction(
+          () => Boolean(navigator.serviceWorker.controller),
+          undefined,
+          { timeout: 15_000 },
+        );
         await context.setOffline(true);
         await server.stop();
         stopped = true;

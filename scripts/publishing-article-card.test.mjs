@@ -83,6 +83,78 @@ test("two-line titles balance rather than leave a short final orphan", () => {
   );
 });
 
+function inkFixture() {
+  const advances = { I: 16, " ": 16, g: 48, Á: 64 };
+  const ink = { I: [-56, 0], g: [-40, 20], Á: [-72, 0] };
+  const advance = (text, size) =>
+    [...text].reduce((sum, character) => sum + advances[character], 0) * (size / 80);
+  const options = fixture();
+  options.titleFont = {
+    charToGlyphIndex: () => 1,
+    getAdvanceWidth: advance,
+    getPath(text, _x, _y, size) {
+      const extents = [...text].filter((character) => character !== " ").map((ch) => ink[ch]);
+      return {
+        getBoundingBox: () => ({
+          x1: 0,
+          x2: advance(text, size),
+          y1: Math.min(...extents.map(([y1]) => y1)) * (size / 80),
+          y2: Math.max(...extents.map(([, y2]) => y2)) * (size / 80),
+        }),
+        toPathData: () => "M0 0Z",
+      };
+    },
+  };
+  Object.assign(options.layout, {
+    left: 80,
+    right: 970,
+    top: 20,
+    bottom: 20,
+    logoSize: 32,
+    titleGap: 8,
+    maxTitleSize: 80,
+    minTitleSize: 80,
+    lineHeight: 1,
+    domainSize: 8,
+  });
+  return options;
+}
+
+test("an alternate word break fits the original size when balanced ink overlaps", () => {
+  const render = createArticleCardRenderer(inkFixture());
+  const { fontSize, lines } = render("I g Á").receipt;
+  assert.equal(fontSize, 80);
+  assert.deepEqual(lines, [
+    { text: "I", bounds: { left: 80, top: 414, right: 96, bottom: 470 } },
+    { text: "g Á", bounds: { left: 80, top: 478, right: 208, bottom: 570 } },
+  ]);
+});
+
+test("an alternate final descent can bring the first line inside the top margin", () => {
+  const options = inkFixture();
+  options.layout.top = 418;
+  const { lines } = createArticleCardRenderer(options)("Á g I").receipt;
+  assert.deepEqual(lines, [
+    { text: "Á g", bounds: { left: 80, top: 418, right: 208, bottom: 510 } },
+    { text: "I", bounds: { left: 80, top: 514, right: 96, bottom: 570 } },
+  ]);
+});
+
+test("an impossible long title exhausts width-fitting lines without enumerating partitions", () => {
+  const options = inkFixture();
+  const measure = options.titleFont.getAdvanceWidth;
+  let measurements = 0;
+  options.titleFont.getAdvanceWidth = (...args) => {
+    measurements++;
+    return measure(...args);
+  };
+  const render = createArticleCardRenderer(options);
+  const words = 160;
+  assert.throws(() => render(Array(words).fill("I").join(" ")), /cannot fit/);
+  // At this width at most five I words fit; one more measurement detects overflow.
+  assert.ok(measurements <= 1 + words * 6);
+});
+
 test("missing glyphs and impossible titles fail explicitly", () => {
   const render = createArticleCardRenderer(fixture());
   assert.throws(() => render("Snow ☃"), /Missing sharing-card glyph U\+2603/);

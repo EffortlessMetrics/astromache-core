@@ -190,6 +190,19 @@ for (const [index, receiptFile] of [
     assert.equal(await exists(join(consumer, `dist-${name}/index.html`)), false);
   });
 }
+await probe("public worker case alias fails during configuration", async () => {
+  const publicDir = join(consumer, "public-worker-assets");
+  await mkdir(publicDir);
+  await writeFile(join(publicDir, "READING-worker.js"), "application worker");
+  const result = await build("public-worker", { publicDir: "./public-worker-assets" });
+  assert.notEqual(result.status, 0);
+  assert.match(
+    result.stdout + result.stderr,
+    /workerFile collision with public asset "READING-worker.js"/,
+  );
+  assert.equal(await exists(join(consumer, "dist-public-worker/index.html")), false);
+  assert.equal(await readFile(join(publicDir, "READING-worker.js"), "utf8"), "application worker");
+});
 await probe("public JSON asset collision fails before output", async () => {
   const original = await readFile(join(consumer, "public/asset.json"));
   const result = await build("public-collision", {}, { ...policy, receiptFile: "asset.json" });
@@ -538,6 +551,29 @@ await probe("changing both filenames succeeds after old generated files are remo
     "/offline/",
   ]);
 });
+await probe(
+  "older peer preserves browser-escaped names and diagnoses reserved characters",
+  async () => {
+    const base = join(consumer, "public");
+    const unicode = join(base, "space café");
+    const reserved = join(base, "a&b");
+    try {
+      await mkdir(unicode);
+      await writeFile(join(unicode, "index.html"), "Unicode document");
+      const accepted = await build("legacy-unicode");
+      assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+      await mkdir(reserved);
+      await writeFile(join(reserved, "index.html"), "Reserved document");
+      const rejected = await build("legacy-reserved");
+      assert.notEqual(rejected.status, 0);
+      assert.match(rejected.stdout + rejected.stderr, /astro-offline >=0\.1\.6.*a%26b/);
+      assert.equal(await exists(join(consumer, "dist-legacy-reserved", policy.workerFile)), false);
+    } finally {
+      await rm(unicode, { recursive: true, force: true });
+      await rm(reserved, { recursive: true, force: true });
+    }
+  },
+);
 const receipt = {
   packageVersion: manifest.version,
   packageSha256: createHash("sha256")

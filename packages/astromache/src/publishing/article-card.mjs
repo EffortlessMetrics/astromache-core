@@ -35,31 +35,105 @@ function measure(font, text, size) {
   return { text, path, x1, y1, x2, y2, width: Math.max(advance, x2) - Math.min(0, x1) };
 }
 
-function wrap(font, text, size, maxWidth) {
+function improves(count, cost, current) {
+  return !current || count < current.count || (count === current.count && cost < current.cost);
+}
+
+function unwrap(state) {
+  const lines = [];
+  while (state) {
+    lines.push(state.line);
+    state = state.next;
+  }
+  return lines;
+}
+
+function fitsAbove(line, baseline, top, below) {
+  return baseline + line.y1 >= top && baseline + line.y2 <= below;
+}
+
+function fitsVertically(lines, step, top, bottom) {
+  const lastBaseline = bottom - lines.at(-1).y2;
+  let below = bottom;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const baseline = lastBaseline - (lines.length - 1 - i) * step;
+    if (!fitsAbove(lines[i], baseline, top, below)) return false;
+    below = baseline + lines[i].y1;
+  }
+  return true;
+}
+
+function fitAlternate(candidates, descents, step, top, bottom) {
+  let best;
+  // Fix the last ink descent so every suffix knows its actual baseline. For
+  // the same first line and descent, a shorter suffix leaves more headroom.
+  // At equal length only the lowest-cost suffix can improve the final layout.
+  for (const descent of descents) {
+    const lastBaseline = bottom - descent;
+    const states = new Array(candidates.length);
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      const at = [];
+      for (const { line, end } of candidates[i]) {
+        const cost = line.width ** 2;
+        let current;
+        if (end === candidates.length) {
+          if (line.y2 === descent && fitsAbove(line, lastBaseline, top, bottom)) {
+            current = { line, count: 1, cost, top: lastBaseline + line.y1 };
+          }
+        } else {
+          for (const next of states[end]) {
+            const baseline = lastBaseline - next.count * step;
+            const count = next.count + 1;
+            if (
+              fitsAbove(line, baseline, top, next.top) &&
+              improves(count, cost + next.cost, current)
+            ) {
+              current = { line, next, count, cost: cost + next.cost, top: baseline + line.y1 };
+            }
+          }
+        }
+        if (current) at.push(current);
+      }
+      states[i] = at;
+    }
+    for (const state of states[0]) {
+      if (improves(state.count, state.cost, best)) best = state;
+    }
+  }
+  return best && unwrap(best);
+}
+
+function wrap(font, text, size, maxWidth, step, top, bottom) {
   const whole = measure(font, text, size);
-  if (whole.width <= maxWidth) return [whole];
+  if (whole.width <= maxWidth && fitsVertically([whole], step, top, bottom)) return [whole];
   const words = text.split(" ");
-  const best = new Array(words.length + 1);
-  best[words.length] = { count: 0, cost: 0, lines: [] };
-  // Minimize line count first, then squared line widths. For a fixed count,
-  // this favors balanced lines over a full line followed by an orphan word.
+  const best = new Array(words.length);
+  const candidates = new Array(words.length);
+  const descents = new Set();
+  // Minimize line count first, then squared line widths. Keep the original
+  // balanced partition whenever its ink fits, including its tie-break order.
   for (let i = words.length - 1; i >= 0; i--) {
+    const at = [];
     let lineText = "";
     for (let j = i; j < words.length; j++) {
       lineText = lineText ? `${lineText} ${words[j]}` : words[j];
       const line = measure(font, lineText, size);
       if (line.width > maxWidth) break;
-      const remainder = best[j + 1];
-      if (!remainder) continue;
-      const count = 1 + remainder.count;
-      const cost = line.width ** 2 + remainder.cost;
-      const current = best[i];
-      if (!current || count < current.count || (count === current.count && cost < current.cost)) {
-        best[i] = { count, cost, lines: [line, ...remainder.lines] };
-      }
+      const end = j + 1;
+      const next = best[end];
+      if (end < words.length && !next) continue;
+      at.push({ line, end });
+      if (end === words.length) descents.add(line.y2);
+      const count = 1 + (next?.count ?? 0);
+      const cost = line.width ** 2 + (next?.cost ?? 0);
+      if (improves(count, cost, best[i])) best[i] = { line, next, count, cost };
     }
+    candidates[i] = at;
   }
-  return best[0]?.lines;
+  if (!best[0]) return;
+  const balanced = unwrap(best[0]);
+  if (fitsVertically(balanced, step, top, bottom)) return balanced;
+  return fitAlternate(candidates, descents, step, top, bottom);
 }
 
 function placement(line, x, baseline) {
@@ -150,9 +224,9 @@ export function createArticleCardRenderer({ brand, layout, titleFont, domainFont
     const title = normalize(rawTitle);
     assertGlyphs(titleFont, title);
     for (let fontSize = maxTitleSize; fontSize >= minTitleSize; fontSize--) {
-      const lines = wrap(titleFont, title, fontSize, maxWidth);
-      if (!lines) continue;
       const step = fontSize * lineHeight;
+      const lines = wrap(titleFont, title, fontSize, maxWidth, step, top, titleBottom);
+      if (!lines) continue;
       const lastBaseline = titleBottom - lines[lines.length - 1].y2;
       const placed = lines.map((line, index) =>
         placement(line, left, lastBaseline - (lines.length - 1 - index) * step),

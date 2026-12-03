@@ -2,7 +2,7 @@ import { fromHtml } from "hast-util-from-html";
 import { toMdast } from "hast-util-to-mdast";
 import { toMarkdown } from "mdast-util-to-markdown";
 import { gfmToMarkdown } from "mdast-util-gfm";
-import { httpURL, markdownURL } from "./metadata.mjs";
+import { canonicalURL, httpURL, markdownURL } from "./metadata.mjs";
 
 const has = (node, key) => Object.hasOwn(node.properties ?? {}, key);
 const value = (node, key) => node.properties?.[key];
@@ -66,6 +66,24 @@ function meta(head, key, required = false) {
   );
   return node ? String(value(node, "content") ?? "") : undefined;
 }
+const robotsAgents = ["robots", "googlebot", "bingbot"];
+function headHasNoindex(head, agents, requireUnique = false) {
+  return agents.some((agent) => {
+    const nodes = elements(
+      head,
+      (node) => node.tagName === "meta" && asciiLower(value(node, "name")) === agent,
+    );
+    if (requireUnique) one(nodes, agent, false);
+    return nodes.some((node) =>
+      /(?:^|[\s,])(?:noindex|none)(?:$|[\s,])/i.test(value(node, "content") ?? ""),
+    );
+  });
+}
+/** A retired page may omit all publication metadata, including a canonical and title. */
+export function hasNoindexDirective(html, agents = robotsAgents) {
+  const [head] = elements(fromHtml(html), (node) => node.tagName === "head");
+  return headHasNoindex(head, agents);
+}
 export function readDocument(html) {
   const tree = fromHtml(html);
   const head = one(
@@ -77,7 +95,7 @@ export function readDocument(html) {
     "canonical",
     false,
   );
-  const canonical = canonicalNode ? httpURL(value(canonicalNode, "href"), "Canonical") : undefined;
+  const canonical = canonicalNode ? canonicalURL(value(canonicalNode, "href")) : undefined;
   const alternates = elements(
     head,
     (n) =>
@@ -86,16 +104,7 @@ export function readDocument(html) {
       asciiLower(value(n, "type")) === "text/markdown",
   );
   const alternate = one(alternates, "Markdown alternate", false);
-  if (!canonical)
-    return {
-      tree,
-      head,
-      canonical,
-      alternate: alternate && httpURL(value(alternate, "href"), "Markdown alternate"),
-    };
-  if (elements(head, (n) => n.tagName === "base").length)
-    throw new Error("Publication does not support a base element");
-  return {
+  const document = {
     tree,
     head,
     canonical,
@@ -103,6 +112,13 @@ export function readDocument(html) {
       visibleElements(tree, (n) => has(n, "dataArticleBody") || has(n, "dataPublicationBody"))
         .length > 0,
     alternate: alternate && httpURL(value(alternate, "href"), "Markdown alternate"),
+    noindex: headHasNoindex(head, robotsAgents, Boolean(canonical)),
+  };
+  if (!canonical) return document;
+  if (elements(head, (n) => n.tagName === "base").length)
+    throw new Error("Publication does not support a base element");
+  return {
+    ...document,
     title: text(
       one(
         elements(head, (n) => n.tagName === "title"),
@@ -114,7 +130,6 @@ export function readDocument(html) {
     published: meta(head, "article:published_time"),
     modified: meta(head, "article:modified_time"),
     bodyMode: meta(head, "astromache:body") ?? "marked",
-    noindex: /(?:^|[\s,])noindex(?:$|[\s,])/i.test(meta(head, "robots") ?? ""),
   };
 }
 function absolute(value, canonical, asset) {
@@ -219,11 +234,15 @@ function clean(node, canonical, assets, links, skip) {
     }
     node = { ...node, properties };
   }
-  if (node.children)
-    return {
-      ...node,
-      children: node.children.map((n) => clean(n, canonical, assets, links, skip)).filter(Boolean),
-    };
+  if (node.children) {
+    const children = node.children
+      .map((n) => clean(n, canonical, assets, links, skip))
+      .filter(Boolean);
+    const label = linkLabel(node);
+    if (label && !children.some((child) => renderedText(child)))
+      children.push({ type: "text", value: label });
+    return { ...node, children };
+  }
   return { ...node };
 }
 export function renderedPublication(document) {
@@ -294,6 +313,11 @@ export function renderedPublication(document) {
 export function publicationText(document) {
   return renderedText(selectedBody(document));
 }
+function linkLabel(node) {
+  return node.tagName === "a" && value(node, "href")
+    ? String(value(node, "ariaLabel") ?? "").trim()
+    : "";
+}
 function renderedText(body) {
   const walk = (node) => {
     if (node.type === "comment") return "";
@@ -310,6 +334,8 @@ function renderedText(body) {
       if (node.tagName === "img") return String(value(node, "alt") ?? "");
     }
     const content = (node.children ?? []).map(walk).join("");
+    const label = linkLabel(node);
+    if (label && !content.trim()) return label;
     const block = [
       "address",
       "article",
@@ -343,4 +369,128 @@ function renderedText(body) {
     return block ? " " + content + " " : content;
   };
   return walk(body).replace(/\s+/g, " ").trim();
+}
+
+function discoveryBody(document) {
+  return document.hasBody
+    ? selectedBody({ ...document, bodyMode: "marked" })
+    : one(
+        visibleElements(document.tree, (node) => node.tagName === "main"),
+        "discovery main",
+      );
+}
+
+/** Primary static media references, independently verified from the rendered HTML. */
+export function discoveryMedia(document) {
+  const main = discoveryBody(document);
+  const contained = new Set(elements(main, () => true));
+  const sources = visibleElements(document.tree, (node) =>
+    has(node, "dataPublicationSource"),
+  ).filter((node) => !contained.has(node));
+  const urls = new Set();
+  const add = (candidate) => {
+    if (!candidate) return;
+    const url = new URL(candidate, document.canonical);
+    if (url.origin !== document.canonical.origin) return;
+    if (url.username || url.password) throw new Error("Discovery media URL has credentials");
+    url.search = "";
+    url.hash = "";
+    urls.add(url.href);
+  };
+  const srcset = (input) => {
+    // The URL token may itself contain a comma (notably data URLs).
+    // Follow the URL-token/descriptor boundary rather than splitting on commas.
+    let remaining = String(input ?? "");
+    while (remaining.length) {
+      remaining = remaining.replace(/^[\s,]+/, "");
+      if (!remaining) break;
+      const token = /^\S+/.exec(remaining)[0];
+      remaining = remaining.slice(token.length);
+      add(token.replace(/,+$/, ""));
+      if (token.endsWith(",")) continue;
+      let depth = 0,
+        end = 0;
+      while (end < remaining.length) {
+        const char = remaining[end++];
+        if (char === "(") depth++;
+        else if (char === ")" && depth) depth--;
+        else if (char === "," && depth === 0) break;
+      }
+      remaining = remaining.slice(end);
+    }
+  };
+  for (const region of [main, ...sources]) {
+    for (const node of visibleElements(region, (n) =>
+      ["img", "source", "video", "audio"].includes(n.tagName),
+    )) {
+      add(value(node, "src"));
+      add(value(node, "poster"));
+      srcset(value(node, "srcSet"));
+    }
+  }
+  add(meta(document.head, "og:image"));
+  return [...urls].sort();
+}
+
+/** Bounded content projection, independent of Markdown and bundled presentation. */
+export function discoveryContent(document) {
+  const tree = document.tree;
+  const main = discoveryBody(document);
+  const semantic = (node) => {
+    if (node.type === "text") return [node.value];
+    if (node.type !== "element" || hidden(node)) return [];
+    if (
+      ["script", "style", "template", "button", "input", "select", "textarea"].includes(
+        node.tagName,
+      )
+    )
+      return [];
+    if (has(node, "dataPublicationText")) return [String(value(node, "dataPublicationText"))];
+    const properties = Object.fromEntries(
+      Object.entries(node.properties ?? {})
+        .filter(
+          ([key]) =>
+            !/^(?:className$|style$|on|dataAstro|dataVite|tabIndex$|width$|height$|loading$|decoding$|fetchPriority$)/i.test(
+              key,
+            ),
+        )
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    );
+    const children = [];
+    for (const child of (node.children ?? []).flatMap(semantic)) {
+      if (typeof child === "string" && typeof children.at(-1) === "string")
+        children[children.length - 1] += child;
+      else children.push(child);
+    }
+    // Syntax highlighting and styling-only inline wrappers are not content.
+    if (node.tagName === "span" && Object.keys(properties).length === 0) return children;
+    return [[node.tagName, properties, children]];
+  };
+  const normalizeStructured = (node) => {
+    if (Array.isArray(node)) return node.map(normalizeStructured);
+    if (node === null || typeof node !== "object") return node;
+    return Object.fromEntries(
+      Object.keys(node)
+        .sort()
+        .filter((key) => !["dateModified", "datePublished"].includes(key))
+        .map((key) => [key, normalizeStructured(node[key])]),
+    );
+  };
+  const contained = new Set(elements(main, () => true));
+  const sources = visibleElements(tree, (node) => has(node, "dataPublicationSource")).filter(
+    (node) => !contained.has(node),
+  );
+  return {
+    title: document.title,
+    description: document.description,
+    author: document.author,
+    headings: visibleElements(tree, (node) => node.tagName === "h1").map(renderedText),
+    content: semantic(main),
+    sources: sources.map(semantic),
+    socialImage: meta(document.head, "og:image"),
+    structured: elements(
+      document.head,
+      (node) => node.tagName === "script" && value(node, "type") === "application/ld+json",
+    ).map((node) => normalizeStructured(JSON.parse(text(node)))),
+  };
 }

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cp, mkdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { preview } from "astro";
 import { chromium } from "@playwright/test";
+import staticOffline from "../packages/astromache/src/static-offline.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const temp = process.argv[2];
@@ -86,6 +87,7 @@ try {
       logLevel: "silent",
       server: { host: "127.0.0.1", port: 0 },
     });
+    let stopped = false;
     try {
       const local = `http://127.0.0.1:${server.port}`;
       const navigationTargets = new Set();
@@ -242,8 +244,73 @@ try {
         new Set(["Previous", "Next"]),
         `${product}: both adjacent directions must be checked`,
       );
+      // Qualify the current preset against the built starter. Upgrade only this
+      // disposable copy of the recipe to exercise its own integration and globs.
+      const isStarter = product.startsWith("starters/");
+      const workerFile = isStarter ? "sw.js" : "reading-worker.js";
+      const dist = join(fixture, "dist");
+      if (isStarter) {
+        await staticOffline({
+          cachePrefix: "note-route-proof-",
+          workerFile,
+          globPatterns: ["**/*.css"],
+          maxBytes: 5 * 1024 * 1024,
+        }).hooks["astro:build:done"]({ dir: pathToFileURL(dist) });
+      } else {
+        const archive = join(root, "vendor/effortlessmetrics-astro-offline-0.1.6.tgz");
+        for (const args of [
+          [
+            "add",
+            archive,
+            "--ignore-scripts",
+            "--store-dir",
+            process.env.ASTROMACHE_QUALIFICATION_STORE ?? join(temp, "store"),
+          ],
+          ["build"],
+        ]) {
+          execFileSync(process.execPath, [manager, "--dir", fixture, ...args], {
+            env,
+            stdio: "inherit",
+            timeout: 300_000,
+          });
+        }
+      }
+      const context = await browser.newContext();
+      try {
+        const article = await context.newPage();
+        await article.goto(local);
+        await article.evaluate(
+          (url) => navigator.serviceWorker.register(url).then(() => true),
+          "/" + workerFile,
+        );
+        await article.waitForFunction(
+          async () =>
+            (await navigator.serviceWorker.getRegistration())?.active?.state === "activated",
+        );
+        await article.reload();
+        await article.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+        await context.setOffline(true);
+        await server.stop();
+        stopped = true;
+        for (const { path } of cases) {
+          const response = await article.goto(local + path);
+          assert.equal(response?.status(), 200, `${product}: offline navigation to ${path}`);
+          assert.ok(response.fromServiceWorker());
+          const file = join(dist, decodeURIComponent(path), "index.html");
+          assert.deepEqual(
+            await response.body(),
+            await readFile(file),
+            `${product}: verified offline HTML for ${path}`,
+          );
+        }
+        console.log(
+          `${product} activated its worker and served all ${cases.length} canonical note URLs without a server`,
+        );
+      } finally {
+        await context.close();
+      }
     } finally {
-      await server.stop();
+      if (!stopped) await server.stop();
     }
   }
 } finally {

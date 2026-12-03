@@ -8,6 +8,7 @@ import {
   readDocument,
   renderedPublication,
   publicationText,
+  hasNoindexDirective,
 } from "../packages/astromache/src/publishing/rendered.mjs";
 import staticPublication, {
   buildPublication,
@@ -191,6 +192,63 @@ test("disabling Markdown permits HTML-only rich content and produces no alternat
     assert.equal(report.documents.length, 0);
     await assert.rejects(readFile(join(root, "_markdown/article.md")), { code: "ENOENT" });
   }));
+test("configured XML outputs validate their formats even when they contain no articles", () =>
+  fixture(async (root) => {
+    for (const [option, xml, message] of [
+      ["sitemap", "<rss/>", /sitemap root/i],
+      ["sitemap", '<urlset xmlns="urn:other"/>', /sitemap root/i],
+      ["sitemap", "<urlset><sitemap/></urlset>", /sitemap entry/i],
+      ["feed", "<urlset/>", /RSS root/i],
+      ["feed", "<rss/>", /channel/i],
+      ["feed", "<rss><wrapper><channel/></wrapper></rss>", /channel/i],
+      ["feed", '<rss><channel xmlns="urn:other"/></rss>', /channel/i],
+      ["feed", "<rss><channel/><channel/></rss>", /channel/i],
+    ]) {
+      await writeFile(join(root, "surface.xml"), xml);
+      await assert.rejects(auditPublication(root, { origin, [option]: "surface.xml" }), message);
+    }
+    await writeFile(join(root, "rss.xml"), "<rss><channel/></rss>");
+    await writeFile(join(root, "sitemap.xml"), "<urlset/>");
+    await auditPublication(root, options);
+    const ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
+    await writeFile(
+      join(root, "sitemap.xml"),
+      `<s:sitemapindex xmlns:s="${ns}"><s:sitemap><s:loc>${origin}/child.xml</s:loc></s:sitemap></s:sitemapindex>`,
+    );
+    await writeFile(join(root, "child.xml"), `<s:urlset xmlns:s="${ns}"/>`);
+    await auditPublication(root, options);
+    await writeFile(join(root, "child.xml"), "<rss><channel/></rss>");
+    await assert.rejects(auditPublication(root, options), /sitemap root/i);
+  }));
+test("the origin, rendered canonical and discovery URLs reject query and fragment delimiters", () =>
+  fixture(async (root) => {
+    for (const suffix of ["?", "#", "?page=1", "#fragment"]) {
+      const url = origin + "/article/" + suffix;
+      const invalidOrigin = { origin: origin + "/" + suffix };
+      assert.throws(() => staticPublication(invalidOrigin), /Publication origin/);
+      await assert.rejects(auditPublication(root, invalidOrigin), /Publication origin/);
+      assert.throws(
+        () => readDocument(page(undefined, "", false).replace(origin + "/article/", url)),
+        /Canonical cannot have a query or fragment/,
+      );
+      await writeFile(
+        join(root, "rss.xml"),
+        `<rss><channel><item><link>${url}</link></item></channel></rss>`,
+      );
+      await assert.rejects(
+        auditPublication(root, { origin, feed: "rss.xml" }),
+        /RSS URL cannot have a query or fragment/,
+      );
+      await writeFile(
+        join(root, "index.xml"),
+        `<sitemapindex><sitemap><loc>${origin}/sitemap.xml${suffix}</loc></sitemap></sitemapindex>`,
+      );
+      await assert.rejects(
+        auditPublication(root, { origin, sitemap: "index.xml" }),
+        /Sitemap index URL cannot have a query or fragment/,
+      );
+    }
+  }));
 test("symlinked output refuses escape", () =>
   fixture(async (root) => {
     await symlink(tmpdir(), join(root, "_markdown"), "dir");
@@ -261,6 +319,21 @@ test("an alternate without a canonical still rejects non-publication HTML", () =
     );
     await assert.rejects(auditPublication(root, options), /alternate has no canonical/);
   }));
+test("a visible publication body without a canonical identifies its source", () =>
+  fixture(async (root) => {
+    for (const marker of ["data-publication-body", "data-article-body"]) {
+      await writeFile(join(root, "orphan.html"), `<article ${marker}>Published</article>`);
+      await assert.rejects(
+        auditPublication(root, { origin }),
+        /body has no canonical: orphan\.html/i,
+      );
+      await writeFile(
+        join(root, "orphan.html"),
+        `<aside hidden><article ${marker}>Hidden</article></aside>`,
+      );
+      await auditPublication(root, { origin });
+    }
+  }));
 
 test("noindex redirect aliases preserve the indexable target canonical", () =>
   fixture(async (root) => {
@@ -330,6 +403,23 @@ for (const robots of ["robots", "ROBOTS", "RoBoTs"]) {
       await assert.rejects(auditPublication(root, { origin }), /noindex/);
     }));
 }
+test("robots none excludes the page from every configured publication surface", () =>
+  fixture(async (root) => {
+    const directive = '<meta name="robots" content="NoNe, noarchive">';
+    await writeFile(join(root, "article/index.html"), page(undefined, directive));
+    await assert.rejects(buildPublication(root, options), /noindex/);
+    await assert.rejects(readFile(join(root, "_markdown/article.md")), { code: "ENOENT" });
+    await writeFile(join(root, "article/index.html"), page(undefined, directive, false));
+    for (const surface of ["sitemap", "feed", "searchIndex"]) {
+      await assert.rejects(
+        auditPublication(root, { origin, [surface]: options[surface] }),
+        /noindex/,
+      );
+    }
+    assert.equal(readDocument(directive).noindex, true);
+    assert.equal(readDocument('<meta name="robots" content="nonetheless">').noindex, false);
+    assert.equal(hasNoindexDirective('<meta property="robots" content="none">'), false);
+  }));
 for (const [canonical, alternate, type] of [
   ["canonical", "alternate", "text/markdown"],
   ["CANONICAL", "ALTERNATE", "TEXT/MARKDOWN"],
@@ -416,7 +506,7 @@ for (const [name, link] of [
       const embedded =
         '<html><head></head><body><div id="player">Player</div><a name="legacy">Legacy</a></body></html>';
       await writeFile(join(root, "embed.html"), embedded);
-      for (const fragment of ["player", "%70layer", "legacy"]) {
+      for (const fragment of ["player", "%70layer", "legacy", "top", "%54oP"]) {
         await writeFile(join(root, "article/index.html"), page(link(fragment)));
         const report = await auditPublication(root, { origin });
         assert.equal(report.generated.length, 1);

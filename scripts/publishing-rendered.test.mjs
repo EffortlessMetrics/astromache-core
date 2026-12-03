@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -125,6 +125,15 @@ const options = {
   searchIndex: "search-index.json",
   renderedSearch: true,
 };
+async function outputSnapshot(root) {
+  const paths = (await readdir(root, { recursive: true })).sort();
+  return Promise.all(
+    paths.map(async (path) => {
+      const target = join(root, path);
+      return [path, (await stat(target)).isDirectory() ? null : await readFile(target)];
+    }),
+  );
+}
 test("real output reconciliation writes Markdown/search without touching HTML", () =>
   fixture(async (root) => {
     const before = await readFile(join(root, "article/index.html"));
@@ -139,6 +148,40 @@ test("real output reconciliation writes Markdown/search without touching HTML", 
     assert.match(search, /Published & precise/);
     assert.notEqual(JSON.parse(search).version, "old");
     await assert.rejects(auditPublication(root, options), /collision|Stale/);
+  }));
+for (const occupied of [
+  "_meta/astromache-publication.json",
+  "_meta/discovery.json",
+  "_markdown/article.md",
+]) {
+  test(`directory at ${occupied} rejects before changing any publication output`, () =>
+    fixture(async (root) => {
+      const discovery = { expectedRoutes: ["/article/"] };
+      await writeFile(
+        join(root, "robots.txt"),
+        `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`,
+      );
+      await auditPublication(root, { ...options, discovery });
+      await mkdir(join(root, occupied), { recursive: true });
+      const before = await outputSnapshot(root);
+      for (const run of [auditPublication, buildPublication]) {
+        await assert.rejects(run(root, { ...options, discovery }), /output collision/i);
+        assert.deepEqual(await outputSnapshot(root), before);
+      }
+    }));
+}
+test("Markdown file and parent directory collisions reject before either file is written", () =>
+  fixture(async (root) => {
+    await mkdir(join(root, "article.md/chapter"), { recursive: true });
+    await writeFile(
+      join(root, "article.md/chapter/index.html"),
+      page()
+        .replaceAll(origin + "/article/", origin + "/article.md/chapter/")
+        .replace(origin + "/_markdown/article.md", origin + "/_markdown/article.md/chapter.md"),
+    );
+    const before = await outputSnapshot(root);
+    await assert.rejects(buildPublication(root, options), /output collision/i);
+    assert.deepEqual(await outputSnapshot(root), before);
   }));
 for (const [name, change, error] of [
   [

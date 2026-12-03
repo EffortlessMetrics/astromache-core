@@ -161,8 +161,9 @@ async function entryAt(path) {
 async function prepare404Alias(root, retained) {
   const source = join(root, "404.html");
   const sourceEntry = await entryAt(source);
-  if (!sourceEntry) return {};
-  if (!sourceEntry.isFile())
+  const claimedDigest = retained?.astromache?.alias404Sha256;
+  if (!sourceEntry && !claimedDigest) return {};
+  if (sourceEntry && !sourceEntry.isFile())
     throw new Error("astromache/static-offline requires a regular 404.html");
   const directory = join(root, "404");
   const alias = join(directory, "index.html");
@@ -171,18 +172,24 @@ async function prepare404Alias(root, retained) {
     new Error(
       'astromache/static-offline collision at "404/index.html"; the alias must be absent, identical, or an unchanged generated copy.',
     );
-  if (directoryEntry && !directoryEntry.isDirectory()) throw conflict();
-  const entry = await entryAt(alias);
-  if (entry && (!entry.isFile() || entry.nlink !== 1)) throw conflict();
+  const entry = directoryEntry?.isDirectory() ? await entryAt(alias) : undefined;
+  if (
+    (directoryEntry && !directoryEntry.isDirectory()) ||
+    (entry && (!entry.isFile() || entry.nlink !== 1))
+  ) {
+    if (!sourceEntry) return {};
+    throw conflict();
+  }
+
+  const previous = entry && (await readFile(alias));
+  const digest =
+    claimedDigest && previous && sha256(previous) === claimedDigest ? claimedDigest : undefined;
+  if (!sourceEntry) return { digest };
 
   const sourceBytes = await readFile(source);
-  const previous = entry && (await readFile(alias));
-  const owned = previous && retained?.astromache?.alias404Sha256 === sha256(previous);
-  if (previous?.equals(sourceBytes)) {
-    // A matching application page can be used as-is, without claiming it on later builds.
-    return { digest: owned ? sha256(previous) : undefined };
-  }
-  if (previous && !owned) throw conflict();
+  // A matching application page can be used as-is, without claiming it on later builds.
+  if (previous?.equals(sourceBytes)) return { digest };
+  if (previous && !digest) throw conflict();
 
   if (!directoryEntry) await mkdir(directory);
   await writeFile(alias, sourceBytes, { flag: entry ? "w" : "wx" });

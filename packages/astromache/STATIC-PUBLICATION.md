@@ -238,7 +238,9 @@ Retry-After is retained if supplied. Receipt is not indexing. A retired URL may
 redirect directly to another accepted same-origin canonical; unaccepted targets
 (including cross-origin migrations) require a future release-acceptance adapter.
 The release operator must retain receipts and retry without advancing the baseline
-for unacknowledged URLs.
+for unacknowledged URLs. A 404 or 410 qualifies as retirement. For a 200 response,
+use an unscoped `X-Robots-Tag: noindex` (or `none`) or a generic HTML robots
+meta directive. Crawler-specific rules apply to the named crawler.
 Do not enable a production notification trigger until the site's actual deployment
 identity and durable baseline storage are configured. No Worker or account setting
 is installed by this package.

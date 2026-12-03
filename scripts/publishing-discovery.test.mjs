@@ -113,7 +113,7 @@ test("build receipt reconciles sitemap membership, dates and robots", async () =
 test("production notifications are gated on exact hosted content and key", async () => {
   await fixture(async (root) => {
     const current = (await auditPublication(root, opts)).discovery;
-    let post = 0;
+    const postedBatches = [];
     let hosted = html();
     let apiStatus = 200;
     const response = (body, type, status = 200) =>
@@ -124,8 +124,7 @@ test("production notifications are gated on exact hosted content and key", async
       if (target === origin + "/robots.txt") return response(robots, "text/plain");
       if (target === origin + "/abcdef12.txt") return response("abcdef12", "text/plain");
       if (target === "https://api.indexnow.org/indexnow") {
-        post++;
-        assert.deepEqual(JSON.parse(options.body).urlList, [url]);
+        postedBatches.push(JSON.parse(options.body).urlList);
         if (apiStatus === 0) throw new Error("network failure");
         return new Response("", { status: apiStatus, headers: { "retry-after": "30" } });
       }
@@ -137,7 +136,7 @@ test("production notifications are gated on exact hosted content and key", async
       submitIndexNow({ previous: null, current, key: "abcdef12" }, fetcher),
       /differs/,
     );
-    assert.equal(post, 0);
+    assert.deepEqual(postedBatches, []);
     hosted = html();
     const input = { previous: null, current, key: "abcdef12" };
     assert.equal((await submitIndexNow(input, fetcher)).complete, true);
@@ -156,7 +155,7 @@ test("production notifications are gated on exact hosted content and key", async
     assert.equal(interrupted.batches[0].status, null);
     const noop = await submitIndexNow({ ...input, previous: current }, fetcher);
     assert.deepEqual(noop.batches, []);
-    assert.equal(post, 4);
+    assert.deepEqual(postedBatches, [[url], [url], [url], [url]]);
   });
 });
 
@@ -171,15 +170,28 @@ test("retirement checks release skipped bodies and accept standalone HTML direct
     let cancelled = [];
     let posted = 0;
     let retiredResponse;
+    let pageHeader = "";
+    let cancelFailure = false;
     const tracked = (label, init) =>
-      new Response(new ReadableStream({ cancel: () => cancelled.push(label) }), init);
+      new Response(
+        new ReadableStream({
+          cancel() {
+            cancelled.push(label);
+            if (cancelFailure) throw new Error("disconnected stream");
+          },
+        }),
+        init,
+      );
     const fetcher = async (target) => {
       if (target === retired) return retiredResponse;
       if (target === origin + "/robots.txt")
         return new Response(robots, { headers: { "content-type": "text/plain" } });
       if (target === sitemap)
         return new Response(xml(), { headers: { "content-type": "application/xml" } });
-      if (target === url) return new Response(html(), { headers: { "content-type": "text/html" } });
+      if (target === url)
+        return new Response(html(), {
+          headers: { "content-type": "text/html", "x-robots-tag": pageHeader },
+        });
       if (target === origin + "/abcdef12.txt")
         return new Response("abcdef12", { headers: { "content-type": "text/plain" } });
       assert.equal(target, "https://api.indexnow.org/indexnow");
@@ -208,6 +220,27 @@ test("retirement checks release skipped bodies and accept standalone HTML direct
       });
       assert.equal((await submit()).complete, true);
     }
+    cancelFailure = true;
+    retiredResponse = tracked("retired", { status: 410 });
+    assert.equal((await submit()).batches[0].outcome, "acknowledged");
+    await assert.rejects(
+      verifyHostedDiscovery(current, async () => tracked("mismatch", { status: 404 })),
+      /response mismatch: .*robots.txt \(404\)/,
+    );
+    cancelFailure = false;
+    for (const header of [
+      "otherbot: noindex",
+      "otherbot: nofollow, noindex",
+      "max-image-preview: none",
+    ]) {
+      pageHeader = header;
+      assert.equal((await verifyHostedDiscovery(current, fetcher)).pages, 1);
+    }
+    for (const header of ["none", "GoogleBot: nofollow, noindex", "bingbot: noindex"]) {
+      pageHeader = header;
+      await assert.rejects(verifyHostedDiscovery(current, fetcher), /Hosted canonical is noindex/);
+    }
+    pageHeader = "";
     const accepted = posted;
     for (const init of [
       { status: 302, headers: { location: url } },
@@ -221,6 +254,13 @@ test("retirement checks release skipped bodies and accept standalone HTML direct
       assert.equal(posted, accepted);
       assert.deepEqual(cancelled, ["retired"]);
     }
+    for (const agent of ["googlebot", "bingbot", "otherbot"]) {
+      retiredResponse = new Response('<meta name="' + agent + '" content="noindex">', {
+        headers: { "content-type": "text/html", "x-robots-tag": agent + ": noindex" },
+      });
+      await assert.rejects(submit, /not been retired/);
+      assert.equal(posted, accepted);
+    }
     retiredResponse = new Response("<p>still public</p>", {
       headers: { "content-type": "text/html" },
     });
@@ -231,6 +271,59 @@ test("retirement checks release skipped bodies and accept standalone HTML direct
       /response mismatch/,
     );
     assert.deepEqual(cancelled, ["rejected"]);
+  });
+});
+
+test("hosted verification settles active checks and stops taking new pages after failure", async () => {
+  await fixture(async (root) => {
+    const base = (await auditPublication(root, opts)).discovery;
+    const pages = Array.from({ length: 8 }, (_, index) => ({
+      ...base.pages[0],
+      url: url + index + "/",
+    }));
+    const current = { ...base, pages };
+    const map = xml().replace(
+      /<url>.*<\/url>/,
+      pages
+        .map(
+          (page) => "<url><loc>" + page.url + "</loc><lastmod>" + page.lastmod + "</lastmod></url>",
+        )
+        .join(""),
+    );
+    const ready = Promise.withResolvers();
+    const others = Promise.withResolvers();
+    const requested = [];
+    let settled = false;
+    const verification = assert
+      .rejects(
+        verifyHostedDiscovery(current, async (target) => {
+          if (target === origin + "/robots.txt")
+            return new Response(robots, { headers: { "content-type": "text/plain" } });
+          if (target === sitemap)
+            return new Response(map, { headers: { "content-type": "text/xml" } });
+          requested.push(target);
+          if (requested.length === 4) ready.resolve();
+          if (target === pages[0].url) return new Response(null, { status: 404 });
+          await others.promise;
+          return new Response(html().replace(url, target), {
+            headers: { "content-type": "text/html" },
+          });
+        }),
+        /response mismatch/,
+      )
+      .finally(() => {
+        settled = true;
+      });
+    await ready.promise;
+    await new Promise((resolve) => setImmediate(resolve));
+    const waitedForActiveRequests = !settled;
+    others.resolve();
+    await verification;
+    assert.equal(waitedForActiveRequests, true);
+    assert.deepEqual(
+      requested,
+      pages.slice(0, 4).map((page) => page.url),
+    );
   });
 });
 

@@ -40,16 +40,33 @@ function publicationOrigin(value) {
     throw new TypeError("Publication origin must not contain a path, query or fragment");
   return url.origin;
 }
-async function files(root, prefix = "") {
+const pathKey = (path) => path.normalize("NFC").toLowerCase();
+async function files(root, occupied, prefix = "") {
   const result = [];
   for (const item of await readdir(resolve(root, prefix), { withFileTypes: true })) {
     const name = prefix ? prefix + "/" + item.name : item.name;
     if (item.isSymbolicLink())
       throw new Error(`Publication output must not contain symlinks: ${name}`);
-    if (item.isDirectory()) result.push(...(await files(root, name)));
-    else if (item.isFile()) result.push(name);
+    if (item.isDirectory()) {
+      occupied.directories.add(pathKey(name));
+      result.push(...(await files(root, occupied, name)));
+    } else {
+      occupied.files.add(pathKey(name));
+      if (item.isFile()) result.push(name);
+    }
   }
   return result.sort();
+}
+function reserveOutput(occupied, path) {
+  const key = pathKey(path);
+  if (occupied.files.has(key) || occupied.directories.has(key))
+    throw new Error(`Publication output collision: ${path}; use a clean build`);
+  for (let parent = dirname(key); parent !== "."; parent = dirname(parent)) {
+    if (occupied.files.has(parent))
+      throw new Error(`Publication output collision: ${path} requires a directory at ${parent}`);
+    occupied.directories.add(parent);
+  }
+  occupied.files.add(key);
 }
 function localPath(url, origin) {
   const parsed = httpURL(url);
@@ -121,7 +138,8 @@ function rssLinks(xml) {
 }
 export async function auditPublication(rootDirectory, options = {}) {
   const root = await realpath(rootDirectory);
-  const inventory = await files(root);
+  const occupied = { files: new Set(), directories: new Set() };
+  const inventory = await files(root, occupied);
   const origin = publicationOrigin(options.origin);
   const documents = [];
   const htmlDocuments = new Map();
@@ -309,18 +327,7 @@ export async function auditPublication(rootDirectory, options = {}) {
     const path = localPath(rendered.alternate, origin);
     if (!path?.startsWith("_markdown/"))
       throw new Error("Markdown must use the publication's static namespace");
-    if (
-      [...planned.keys()].some(
-        (name) => name.normalize("NFC").toLowerCase() === path.normalize("NFC").toLowerCase(),
-      )
-    )
-      throw new Error(`Duplicate Markdown destination: ${path}`);
-    if (
-      inventory.some(
-        (name) => name.normalize("NFC").toLowerCase() === path.normalize("NFC").toLowerCase(),
-      )
-    )
-      throw new Error(`Markdown output collision: ${path}; use a clean build`);
+    reserveOutput(occupied, path);
     for (const asset of rendered.assets) {
       const local = localPath(asset, origin);
       if (local !== undefined && !inventory.includes(local))
@@ -356,11 +363,13 @@ export async function auditPublication(rootDirectory, options = {}) {
       sha256: digest(rendered.markdown),
     });
   }
-  if (discovery && inventory.includes(discoveryReceipt))
-    throw new Error("Stale or consumer-owned discovery output; use a clean build");
-  if (inventory.some((name) => name.startsWith("_markdown/")) || inventory.includes(receipt))
+  if (inventory.some((name) => name.startsWith("_markdown/")))
     throw new Error("Stale or consumer-owned publication output; use a clean build");
-  if (discovery) planned.set(discoveryReceipt, JSON.stringify(discovery, null, 2) + "\n");
+  if (discovery) {
+    reserveOutput(occupied, discoveryReceipt);
+    planned.set(discoveryReceipt, JSON.stringify(discovery, null, 2) + "\n");
+  }
+  reserveOutput(occupied, receipt);
   for (const path of [...planned.keys(), receipt]) await contained(root, path);
   return {
     root,
